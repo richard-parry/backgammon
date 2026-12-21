@@ -1,0 +1,471 @@
+{
+  "metadata": {
+    "title": "Curated Backgammon Strategies",
+    "version": "1.0.0",
+    "sources": [
+      "GNU Backgammon (GnuBG) opening rollouts",
+      "Backgammon Galore (bkgm.com) opening replies & strategy articles",
+      "Kit Woolsey — The Five Game Plans",
+      "Tom Keith — The Keith Count race & bear-off formula"
+    ]
+  },
+  "openingBook": {
+    "3-1": {
+      "name": "Make the Golden 5-Point",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 8, "to": 5 },
+        { "from": 6, "to": 5 }
+      ],
+      "alternatives": []
+    },
+    "6-1": {
+      "name": "Make the Bar 7-Point",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 13, "to": 7 },
+        { "from": 8, "to": 7 }
+      ],
+      "alternatives": []
+    },
+    "4-2": {
+      "name": "Make the 4-Point",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 8, "to": 4 },
+        { "from": 6, "to": 4 }
+      ],
+      "alternatives": []
+    },
+    "5-3": {
+      "name": "Make the 3-Point",
+      "plan": "BLITZ",
+      "primary": [
+        { "from": 8, "to": 3 },
+        { "from": 6, "to": 3 }
+      ],
+      "alternatives": []
+    },
+    "6-5": {
+      "name": "Lover's Leap Runner",
+      "plan": "RUNNING",
+      "primary": [
+        { "from": 24, "to": 18 },
+        { "from": 18, "to": 13 }
+      ],
+      "alternatives": []
+    },
+    "6-4": {
+      "name": "Split & Advance",
+      "plan": "RUNNING",
+      "primary": [
+        { "from": 24, "to": 18 },
+        { "from": 13, "to": 9 }
+      ],
+      "alternatives": [
+        [
+          { "from": 8, "to": 2 },
+          { "from": 6, "to": 2 }
+        ],
+        [
+          { "from": 24, "to": 18 },
+          { "from": 18, "to": 14 }
+        ]
+      ]
+    },
+    "6-3": {
+      "name": "Split to Bar & Builder",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 18 },
+        { "from": 13, "to": 10 }
+      ],
+      "alternatives": [
+        [
+          { "from": 24, "to": 18 },
+          { "from": 18, "to": 15 }
+        ]
+      ]
+    },
+    "6-2": {
+      "name": "Split & Step Down",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 18 },
+        { "from": 13, "to": 11 }
+      ],
+      "alternatives": [
+        [
+          { "from": 24, "to": 18 },
+          { "from": 18, "to": 16 }
+        ]
+      ]
+    },
+    "5-4": {
+      "name": "Split to 20-Point & Builder",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 20 },
+        { "from": 13, "to": 8 }
+      ],
+      "alternatives": [
+        [
+          { "from": 13, "to": 8 },
+          { "from": 13, "to": 9 }
+        ]
+      ]
+    },
+    "5-2": {
+      "name": "Split to 22-Point & Builder",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 22 },
+        { "from": 13, "to": 8 }
+      ],
+      "alternatives": [
+        [
+          { "from": 13, "to": 8 },
+          { "from": 13, "to": 11 }
+        ]
+      ]
+    },
+    "5-1": {
+      "name": "Split Back & Bring Builder",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 24, "to": 23 },
+        { "from": 13, "to": 8 }
+      ],
+      "alternatives": [
+        [
+          { "from": 13, "to": 8 },
+          { "from": 6, "to": 5 }
+        ]
+      ]
+    },
+    "4-3": {
+      "name": "Advanced Split & Builder",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 20 },
+        { "from": 13, "to": 10 }
+      ],
+      "alternatives": [
+        [
+          { "from": 13, "to": 9 },
+          { "from": 13, "to": 10 }
+        ],
+        [
+          { "from": 24, "to": 21 },
+          { "from": 13, "to": 9 }
+        ]
+      ]
+    },
+    "4-1": {
+      "name": "Split & Builder",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 24, "to": 23 },
+        { "from": 13, "to": 9 }
+      ],
+      "alternatives": [
+        [
+          { "from": 13, "to": 9 },
+          { "from": 6, "to": 5 }
+        ]
+      ]
+    },
+    "3-2": {
+      "name": "Split to 21-Point & Builder",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 21 },
+        { "from": 13, "to": 11 }
+      ],
+      "alternatives": [
+        [
+          { "from": 24, "to": 22 },
+          { "from": 13, "to": 10 }
+        ],
+        [
+          { "from": 13, "to": 10 },
+          { "from": 13, "to": 11 }
+        ]
+      ]
+    },
+    "2-1": {
+      "name": "Slot the 5-Point",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 13, "to": 11 },
+        { "from": 6, "to": 5 }
+      ],
+      "alternatives": [
+        [
+          { "from": 24, "to": 23 },
+          { "from": 13, "to": 11 }
+        ]
+      ]
+    },
+    "6-6": {
+      "name": "Make Both Bar Points",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 24, "to": 18 },
+        { "from": 24, "to": 18 },
+        { "from": 13, "to": 7 },
+        { "from": 13, "to": 7 }
+      ],
+      "alternatives": []
+    },
+    "5-5": {
+      "name": "Make the 3-Point",
+      "plan": "BLITZ",
+      "primary": [
+        { "from": 13, "to": 8 },
+        { "from": 13, "to": 8 },
+        { "from": 8, "to": 3 },
+        { "from": 8, "to": 3 }
+      ],
+      "alternatives": []
+    },
+    "4-4": {
+      "name": "Make 20-Point Anchor & 9-Point",
+      "plan": "HOLDING",
+      "primary": [
+        { "from": 24, "to": 20 },
+        { "from": 24, "to": 20 },
+        { "from": 13, "to": 9 },
+        { "from": 13, "to": 9 }
+      ],
+      "alternatives": []
+    },
+    "3-3": {
+      "name": "Make 5-Point & 3-Point",
+      "plan": "BLITZ",
+      "primary": [
+        { "from": 8, "to": 5 },
+        { "from": 8, "to": 5 },
+        { "from": 6, "to": 3 },
+        { "from": 6, "to": 3 }
+      ],
+      "alternatives": [
+        [
+          { "from": 24, "to": 21 },
+          { "from": 24, "to": 21 },
+          { "from": 13, "to": 10 },
+          { "from": 13, "to": 10 }
+        ]
+      ]
+    },
+    "2-2": {
+      "name": "Make 4-Point & 11-Point",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 6, "to": 4 },
+        { "from": 6, "to": 4 },
+        { "from": 13, "to": 11 },
+        { "from": 13, "to": 11 }
+      ],
+      "alternatives": [
+        [
+          { "from": 24, "to": 22 },
+          { "from": 24, "to": 22 },
+          { "from": 13, "to": 11 },
+          { "from": 13, "to": 11 }
+        ]
+      ]
+    },
+    "1-1": {
+      "name": "Make Bar & Golden 5-Point",
+      "plan": "PRIMING",
+      "primary": [
+        { "from": 8, "to": 7 },
+        { "from": 8, "to": 7 },
+        { "from": 6, "to": 5 },
+        { "from": 6, "to": 5 }
+      ],
+      "alternatives": []
+    }
+  },
+  "gamePlans": {
+    "RUNNING": {
+      "displayName": "Running Game",
+      "description": "Prioritizes racing home efficiently, minimizing wastage (Keith Count), escaping back checkers, and bearing off quickly.",
+      "weights": {
+        "pipLeadWeight": 1.6,
+        "keithPenaltyWeight": 2.4,
+        "blotExposurePenalty": 1.2,
+        "madePointBonus": 1.5,
+        "homeBoardPointBonus": 1.2,
+        "goldenFivePointBonus": 2.5,
+        "barSevenPointBonus": 1.5,
+        "primeBonus": 1.0,
+        "opponentOnBarBonus": 8.0,
+        "ownOnBarPenalty": 18.0,
+        "anchorBonus": 1.5,
+        "borneOffBonus": 14.0,
+        "stackPenalty": 2.2,
+        "escapedBackCheckerBonus": 6.5
+      }
+    },
+    "PRIMING": {
+      "displayName": "Priming Game",
+      "description": "Builds consecutive blocked points around the golden 5-point and bar point to trap opposing back checkers.",
+      "weights": {
+        "pipLeadWeight": 0.55,
+        "keithPenaltyWeight": 0.9,
+        "blotExposurePenalty": 1.65,
+        "madePointBonus": 5.5,
+        "homeBoardPointBonus": 4.2,
+        "goldenFivePointBonus": 11.0,
+        "barSevenPointBonus": 8.5,
+        "primeBonus": 7.5,
+        "opponentOnBarBonus": 12.0,
+        "ownOnBarPenalty": 19.0,
+        "anchorBonus": 6.0,
+        "borneOffBonus": 8.0,
+        "stackPenalty": 2.6,
+        "escapedBackCheckerBonus": 3.5
+      }
+    },
+    "BLITZ": {
+      "displayName": "Blitz Attack",
+      "description": "Pressures opposing checkers onto the bar while closing home-board points aggressively to lock them out.",
+      "weights": {
+        "pipLeadWeight": 0.65,
+        "keithPenaltyWeight": 0.6,
+        "blotExposurePenalty": 1.0,
+        "madePointBonus": 4.5,
+        "homeBoardPointBonus": 8.5,
+        "goldenFivePointBonus": 10.5,
+        "barSevenPointBonus": 5.5,
+        "primeBonus": 4.0,
+        "opponentOnBarBonus": 22.0,
+        "ownOnBarPenalty": 18.0,
+        "anchorBonus": 3.0,
+        "borneOffBonus": 9.0,
+        "stackPenalty": 2.0,
+        "escapedBackCheckerBonus": 2.5
+      }
+    },
+    "HOLDING": {
+      "displayName": "Holding Game",
+      "description": "Maintains an advanced anchor in the opponent's home board while playing safely to earn late-game counter-shots.",
+      "weights": {
+        "pipLeadWeight": 0.45,
+        "keithPenaltyWeight": 0.8,
+        "blotExposurePenalty": 2.1,
+        "madePointBonus": 4.5,
+        "homeBoardPointBonus": 4.0,
+        "goldenFivePointBonus": 8.5,
+        "barSevenPointBonus": 6.0,
+        "primeBonus": 4.5,
+        "opponentOnBarBonus": 13.0,
+        "ownOnBarPenalty": 21.0,
+        "anchorBonus": 12.0,
+        "borneOffBonus": 7.5,
+        "stackPenalty": 1.8,
+        "escapedBackCheckerBonus": 2.0
+      }
+    },
+    "BACK_GAME": {
+      "displayName": "Back Game",
+      "description": "Holds multiple deep anchors in the opponent's home board when trailing badly in the race, valuing timing and home-board strength.",
+      "weights": {
+        "pipLeadWeight": 0.15,
+        "keithPenaltyWeight": 0.4,
+        "blotExposurePenalty": 1.5,
+        "madePointBonus": 5.0,
+        "homeBoardPointBonus": 5.5,
+        "goldenFivePointBonus": 9.5,
+        "barSevenPointBonus": 5.5,
+        "primeBonus": 4.5,
+        "opponentOnBarBonus": 16.0,
+        "ownOnBarPenalty": 16.0,
+        "anchorBonus": 16.5,
+        "borneOffBonus": 7.0,
+        "stackPenalty": 1.2,
+        "escapedBackCheckerBonus": 1.0
+      }
+    }
+  },
+  "levels": {
+    "BEGINNER": {
+      "displayName": "Beginner",
+      "description": "Simple pip-and-safety heuristics with frequent inaccuracies and no opening book.",
+      "useOpeningBook": false,
+      "openingBookProbability": 0.0,
+      "dynamicGamePlan": false,
+      "useKeithCount": false,
+      "useExactHitProbabilities": false,
+      "searchDepth": 1,
+      "topCandidatesForLookahead": 0,
+      "blunderNoise": 18.0,
+      "weightMultipliers": {
+        "primeBonus": 0.15,
+        "anchorBonus": 0.15,
+        "keithPenaltyWeight": 0.0,
+        "blotExposurePenalty": 0.35,
+        "homeBoardPointBonus": 0.5
+      }
+    },
+    "INTERMEDIATE": {
+      "displayName": "Intermediate",
+      "description": "Uses opening book frequently, classifies the 5 game plans, and evaluates exact blot-hit odds.",
+      "useOpeningBook": true,
+      "openingBookProbability": 0.65,
+      "dynamicGamePlan": true,
+      "useKeithCount": false,
+      "useExactHitProbabilities": true,
+      "searchDepth": 1,
+      "topCandidatesForLookahead": 0,
+      "blunderNoise": 4.5,
+      "weightMultipliers": {
+        "primeBonus": 1.0,
+        "anchorBonus": 1.0,
+        "keithPenaltyWeight": 1.0,
+        "blotExposurePenalty": 1.0,
+        "homeBoardPointBonus": 1.0
+      }
+    },
+    "ADVANCED": {
+      "displayName": "Advanced",
+      "description": "Full opening book, dynamic game-plan selection, Keith Count race/bear-off tuning, and low noise.",
+      "useOpeningBook": true,
+      "openingBookProbability": 1.0,
+      "dynamicGamePlan": true,
+      "useKeithCount": true,
+      "useExactHitProbabilities": true,
+      "searchDepth": 1,
+      "topCandidatesForLookahead": 0,
+      "blunderNoise": 0.8,
+      "weightMultipliers": {
+        "primeBonus": 1.0,
+        "anchorBonus": 1.0,
+        "keithPenaltyWeight": 1.0,
+        "blotExposurePenalty": 1.0,
+        "homeBoardPointBonus": 1.0
+      }
+    },
+    "EXPERT": {
+      "displayName": "Expert",
+      "description": "Full opening book, all 5 game plans, Keith Count wastage, exact hit probabilities, and 2-ply expectiminimax lookahead.",
+      "useOpeningBook": true,
+      "openingBookProbability": 1.0,
+      "dynamicGamePlan": true,
+      "useKeithCount": true,
+      "useExactHitProbabilities": true,
+      "searchDepth": 2,
+      "topCandidatesForLookahead": 8,
+      "blunderNoise": 0.0,
+      "weightMultipliers": {
+        "primeBonus": 1.0,
+        "anchorBonus": 1.0,
+        "keithPenaltyWeight": 1.0,
+        "blotExposurePenalty": 1.0,
+        "homeBoardPointBonus": 1.0
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+package com.backgammon.controller;
+
+import com.backgammon.model.CreateGameRequest;
+import com.backgammon.model.DoubleResponseRequest;
+import com.backgammon.model.GameSettingsRequest;
+import com.backgammon.model.GameState;
+import com.backgammon.model.MoveBatchRequest;
+import com.backgammon.model.MoveRequest;
+import com.backgammon.service.GameService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/games")
+public class GameController {
+
+    private final GameService gameService;
+
+    public GameController(GameService gameService) {
+        this.gameService = gameService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public GameState createGame(@RequestBody(required = false) CreateGameRequest request) {
+        return gameService.createGame(request);
+    }
+
+    @GetMapping("/{id}")
+    public GameState getGame(@PathVariable String id) {
+        return gameService.getGame(id);
+    }
+
+    @PutMapping("/{id}/settings")
+    public GameState updateSettings(@PathVariable String id, @RequestBody GameSettingsRequest request) {
+        return gameService.updateSettings(id, request);
+    }
+
+    @PostMapping("/{id}/roll")
+    public GameState rollDice(@PathVariable String id) {
+        return gameService.rollDice(id);
+    }
+
+    @PostMapping("/{id}/move")
+    public GameState makeMove(@PathVariable String id, @RequestBody MoveRequest move) {
+        return gameService.makeMove(id, move);
+    }
+
+    @PostMapping("/{id}/move-batch")
+    public GameState makeMoveBatch(@PathVariable String id, @RequestBody MoveBatchRequest request) {
+        return gameService.makeMoveBatch(id, request);
+    }
+
+    @PostMapping("/{id}/undo")
+    public GameState undoMove(@PathVariable String id) {
+        return gameService.undoMove(id);
+    }
+
+    @PostMapping("/{id}/confirm")
+    public GameState confirmTurn(@PathVariable String id) {
+        return gameService.confirmTurn(id);
+    }
+
+    @PostMapping("/{id}/double")
+    public GameState offerDouble(@PathVariable String id) {
+        return gameService.offerDouble(id);
+    }
+
+    @PostMapping("/{id}/double/respond")
+    public GameState respondToDouble(@PathVariable String id, @RequestBody DoubleResponseRequest request) {
+        return gameService.respondToDouble(id, request);
+    }
+
+    @PostMapping("/{id}/next-game")
+    public GameState startNextGame(@PathVariable String id) {
+        return gameService.startNextGame(id);
+    }
+
+    @PostMapping("/{id}/cpu-step")
+    public GameState executeCpuStep(@PathVariable String id) {
+        return gameService.executeCpuStep(id);
+    }
+
+    @PostMapping("/{id}/cpu-turn")
+    public GameState executeCpuTurn(@PathVariable String id) {
+        return gameService.executeCpuTurn(id);
+    }
+
+    @PostMapping("/{id}/reset")
+    public GameState resetGame(@PathVariable String id) {
+        return gameService.resetGame(id);
+    }
+}

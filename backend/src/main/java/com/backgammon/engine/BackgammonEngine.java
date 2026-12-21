@@ -1,0 +1,809 @@
+package com.backgammon.engine;
+
+import com.backgammon.model.CpuLevel;
+import com.backgammon.model.GameMode;
+import com.backgammon.model.GameState;
+import com.backgammon.model.GameStatus;
+import com.backgammon.model.MoveOption;
+import com.backgammon.model.MoveRequest;
+import com.backgammon.model.Player;
+import com.backgammon.model.PointMakeOption;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+
+/**
+ * Core Backgammon rules engine for a single match instance.
+ *
+ * Board representation:
+ * - {@code points[0..23]}: positive values are WHITE checkers, negative values are BLACK checkers.
+ * - WHITE moves from high to low (23 -> 0), home board is 0..5.
+ * - BLACK moves from low to high (0 -> 23), home board is 18..23.
+ */
+public class BackgammonEngine {
+
+    public static final int BOARD_SIZE = 24;
+    public static final int CHECKERS_PER_PLAYER = 15;
+    public static final int MAX_CUBE_VALUE = 64;
+    private static final Set<Integer> VALID_MATCH_LENGTHS = Set.of(1, 3, 5, 7);
+
+    private final String id;
+    private final int[] points = new int[BOARD_SIZE];
+    private final Deque<TurnSnapshot> undoStack = new ArrayDeque<>();
+    private int whiteBar;
+    private int blackBar;
+    private int whiteBorneOff;
+    private int blackBorneOff;
+    private Player currentTurn;
+    private GameStatus status;
+    private List<Integer> dice = new ArrayList<>();
+    private List<Integer> remainingDice = new ArrayList<>();
+    private Player diceOwner;
+    private Player winner;
+    private Player gameWinner;
+    private String lastMessage;
+    private GameMode gameMode;
+    private CpuLevel cpuLevel;
+    private String lastCpuStrategy;
+
+    private int matchLength;
+    private int whiteScore;
+    private int blackScore;
+    private int gameNumber;
+    private int cubeValue;
+    private Player cubeOwner;
+    private Player doubleOfferedBy;
+    private boolean crawfordGame;
+    private boolean crawfordUsed;
+    private boolean openingRollCompleted;
+
+    public BackgammonEngine(String id) {
+        this(id, GameMode.TWO_PLAYER, CpuLevel.INTERMEDIATE, 1);
+    }
+
+    public BackgammonEngine(String id, GameMode gameMode, CpuLevel cpuLevel) {
+        this(id, gameMode, cpuLevel, 1);
+    }
+
+    public BackgammonEngine(String id, GameMode gameMode, CpuLevel cpuLevel, int matchLength) {
+        this.id = id;
+        this.gameMode = gameMode != null ? gameMode : GameMode.TWO_PLAYER;
+        this.cpuLevel = cpuLevel != null ? cpuLevel : CpuLevel.INTERMEDIATE;
+        this.matchLength = validateMatchLength(matchLength);
+        reset();
+    }
+
+    private static int validateMatchLength(int length) {
+        if (!VALID_MATCH_LENGTHS.contains(length)) {
+            throw new IllegalArgumentException("Match length must be 1, 3, 5, or 7.");
+        }
+        return length;
+    }
+
+    public final void reset() {
+        whiteScore = 0;
+        blackScore = 0;
+        gameNumber = 1;
+        crawfordGame = false;
+        crawfordUsed = false;
+        winner = null;
+        lastCpuStrategy = null;
+        resetBoardForNewGame();
+    }
+
+    private void resetBoardForNewGame() {
+        Arrays.fill(points, 0);
+        // White checkers (positive), moving 23 -> 0
+        points[23] = 2;
+        points[12] = 5;
+        points[7] = 3;
+        points[5] = 5;
+
+        // Black checkers (negative), moving 0 -> 23
+        points[0] = -2;
+        points[11] = -5;
+        points[16] = -3;
+        points[18] = -5;
+
+        whiteBar = 0;
+        blackBar = 0;
+        whiteBorneOff = 0;
+        blackBorneOff = 0;
+        currentTurn = Player.WHITE;
+        status = GameStatus.WAITING_FOR_ROLL;
+        dice = new ArrayList<>();
+        remainingDice = new ArrayList<>();
+        diceOwner = null;
+        cubeValue = 1;
+        cubeOwner = null;
+        doubleOfferedBy = null;
+        gameWinner = null;
+        lastCpuStrategy = null;
+        openingRollCompleted = false;
+        undoStack.clear();
+
+        if (gameNumber == 1) {
+            lastMessage = "New game started. White to roll.";
+        } else {
+            lastMessage = "Game " + gameNumber + (crawfordGame ? " (Crawford)" : "") + " started. White to roll.";
+        }
+    }
+
+    public GameState startNextGame() {
+        if (status != GameStatus.GAME_OVER) {
+            throw new IllegalStateException("Cannot start the next game until the current game is over.");
+        }
+        gameNumber++;
+        if (matchLength > 1 && !crawfordUsed
+                && (whiteScore == matchLength - 1 || blackScore == matchLength - 1)) {
+            crawfordGame = true;
+            crawfordUsed = true;
+        } else {
+            crawfordGame = false;
+        }
+        resetBoardForNewGame();
+        return toState();
+    }
+
+    public void updateSettings(GameMode gameMode, CpuLevel cpuLevel) {
+        updateSettings(gameMode, cpuLevel, null);
+    }
+
+    public void updateSettings(GameMode gameMode, CpuLevel cpuLevel, Integer matchLength) {
+        if (gameMode != null) {
+            this.gameMode = gameMode;
+        }
+        if (cpuLevel != null) {
+            this.cpuLevel = cpuLevel;
+        }
+        if (matchLength != null) {
+            int validated = validateMatchLength(matchLength);
+            boolean changed = this.matchLength != validated;
+            this.matchLength = validated;
+            if (changed) {
+                if (whiteScore >= this.matchLength
+                        || blackScore >= this.matchLength
+                        || status == GameStatus.FINISHED
+                        || status == GameStatus.GAME_OVER) {
+                    reset();
+                } else if (this.matchLength == 1) {
+                    cubeValue = 1;
+                    cubeOwner = null;
+                    doubleOfferedBy = null;
+                    crawfordGame = false;
+                    if (status == GameStatus.WAITING_FOR_DOUBLE_RESPONSE) {
+                        status = GameStatus.WAITING_FOR_ROLL;
+                        lastMessage = currentTurn + " to roll.";
+                    }
+                }
+            }
+        }
+    }
+
+    public void setLastCpuStrategy(String lastCpuStrategy) {
+        this.lastCpuStrategy = lastCpuStrategy;
+    }
+
+    public GameMode getGameMode() {
+        return gameMode;
+    }
+
+    public CpuLevel getCpuLevel() {
+        return cpuLevel;
+    }
+
+    public Player getCurrentTurn() {
+        return currentTurn;
+    }
+
+    public GameStatus getStatus() {
+        return status;
+    }
+
+    public int getMatchLength() {
+        return matchLength;
+    }
+
+    public int getWhiteScore() {
+        return whiteScore;
+    }
+
+    public int getBlackScore() {
+        return blackScore;
+    }
+
+    public int getCubeValue() {
+        return cubeValue;
+    }
+
+    public Player getCubeOwner() {
+        return cubeOwner;
+    }
+
+    public Player getDoubleOfferedBy() {
+        return doubleOfferedBy;
+    }
+
+    public boolean isCrawfordGame() {
+        return crawfordGame;
+    }
+
+    public boolean isOpeningRollCompleted() {
+        return openingRollCompleted;
+    }
+
+    public boolean canCurrentPlayerDouble() {
+        return status == GameStatus.WAITING_FOR_ROLL
+                && openingRollCompleted
+                && matchLength > 1
+                && !crawfordGame
+                && cubeValue < MAX_CUBE_VALUE
+                && (cubeOwner == null || cubeOwner == currentTurn)
+                && getScore(currentTurn) + cubeValue < matchLength;
+    }
+
+    public GameState offerDouble() {
+        if (!canCurrentPlayerDouble()) {
+            throw new IllegalStateException("Doubling is not available right now.");
+        }
+        doubleOfferedBy = currentTurn;
+        status = GameStatus.WAITING_FOR_DOUBLE_RESPONSE;
+        lastMessage = currentTurn + " offers a double to " + (cubeValue * 2) + "! "
+                + currentTurn.opponent() + " must Take or Drop.";
+        return toState();
+    }
+
+    public GameState respondToDouble(boolean accept) {
+        if (status != GameStatus.WAITING_FOR_DOUBLE_RESPONSE || doubleOfferedBy == null) {
+            throw new IllegalStateException("No double offer is pending.");
+        }
+        Player doubler = doubleOfferedBy;
+        Player responder = doubler.opponent();
+        doubleOfferedBy = null;
+
+        if (accept) {
+            cubeValue *= 2;
+            cubeOwner = responder;
+            status = GameStatus.WAITING_FOR_ROLL;
+            currentTurn = doubler;
+            lastMessage = responder + " accepted the double! Cube is now " + cubeValue
+                    + ". " + doubler + " to roll.";
+            return toState();
+        }
+
+        String prefix = responder + " declined the double. " + doubler + " wins "
+                + cubeValue + " point" + (cubeValue == 1 ? "" : "s");
+        completeGameWin(doubler, cubeValue, prefix);
+        return toState();
+    }
+
+    public GameState rollDice(Random random) {
+        return rollDice(random.nextInt(6) + 1, random.nextInt(6) + 1);
+    }
+
+    public GameState rollDice(int die1, int die2) {
+        if (status == GameStatus.FINISHED || status == GameStatus.GAME_OVER) {
+            throw new IllegalStateException("Game is already finished.");
+        }
+        if (status != GameStatus.WAITING_FOR_ROLL) {
+            throw new IllegalStateException("Cannot roll dice while moves are still pending.");
+        }
+        if (die1 < 1 || die1 > 6 || die2 < 1 || die2 > 6) {
+            throw new IllegalArgumentException("Dice values must be between 1 and 6.");
+        }
+
+        openingRollCompleted = true;
+        undoStack.clear();
+
+        dice = List.of(die1, die2);
+        diceOwner = currentTurn;
+        remainingDice = new ArrayList<>();
+        if (die1 == die2) {
+            for (int i = 0; i < 4; i++) {
+                remainingDice.add(die1);
+            }
+        } else {
+            remainingDice.add(die1);
+            remainingDice.add(die2);
+        }
+
+        List<MoveOption> legalMoves = computeLegalMoves();
+        if (legalMoves.isEmpty()) {
+            Player passedPlayer = currentTurn;
+            currentTurn = currentTurn.opponent();
+            remainingDice.clear();
+            status = GameStatus.WAITING_FOR_ROLL;
+            lastMessage = passedPlayer + " rolled " + die1 + "-" + die2
+                    + " and has no legal moves. Turn passes to " + currentTurn + ".";
+        } else {
+            status = GameStatus.WAITING_FOR_MOVE;
+            lastMessage = currentTurn + " rolled " + die1 + "-" + die2 + ".";
+        }
+        return toState();
+    }
+
+    public GameState applyMove(MoveRequest move) {
+        if (status != GameStatus.WAITING_FOR_MOVE) {
+            throw new IllegalStateException("You must roll the dice before making a move.");
+        }
+
+        List<MoveOption> legalMoves = computeLegalMoves();
+        MoveOption matched = legalMoves.stream()
+                .filter(option -> option.fromPoint() == move.fromPoint() && option.toPoint() == move.toPoint())
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Illegal move from " + move.fromPoint() + " to " + move.toPoint() + "."));
+
+        undoStack.push(captureTurnSnapshot());
+        executeMove(matched);
+        remainingDice.remove(Integer.valueOf(matched.dieUsed()));
+
+        updatePostMoveStatus();
+        return toState();
+    }
+
+    public GameState applyMoveBatch(List<MoveRequest> moves) {
+        if (status != GameStatus.WAITING_FOR_MOVE) {
+            throw new IllegalStateException("You must roll the dice before making a move.");
+        }
+        if (moves == null || moves.isEmpty()) {
+            throw new IllegalArgumentException("Move batch must not be empty.");
+        }
+
+        TurnSnapshot before = captureTurnSnapshot();
+        try {
+            for (MoveRequest move : moves) {
+                List<MoveOption> legalMoves = computeLegalMoves();
+                MoveOption matched = legalMoves.stream()
+                        .filter(option -> option.fromPoint() == move.fromPoint() && option.toPoint() == move.toPoint())
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Illegal move in batch from " + move.fromPoint() + " to " + move.toPoint() + "."));
+                executeMove(matched);
+                remainingDice.remove(Integer.valueOf(matched.dieUsed()));
+            }
+        } catch (RuntimeException ex) {
+            restoreTurnSnapshot(before);
+            throw ex;
+        }
+
+        undoStack.push(before);
+        updatePostMoveStatus();
+        return toState();
+    }
+
+    public GameState undoLastMove() {
+        if ((status != GameStatus.WAITING_FOR_MOVE && status != GameStatus.WAITING_FOR_CONFIRM)
+                || undoStack.isEmpty()) {
+            throw new IllegalStateException("No moves to undo.");
+        }
+        TurnSnapshot prev = undoStack.pop();
+        restoreTurnSnapshot(prev);
+        status = GameStatus.WAITING_FOR_MOVE;
+        lastMessage = currentTurn + " undid the last move. Remaining dice: " + remainingDice;
+        return toState();
+    }
+
+    public GameState confirmTurn() {
+        if (status != GameStatus.WAITING_FOR_CONFIRM) {
+            throw new IllegalStateException("Cannot confirm turn until all available moves are made.");
+        }
+        undoStack.clear();
+        remainingDice.clear();
+
+        if (whiteBorneOff == CHECKERS_PER_PLAYER || blackBorneOff == CHECKERS_PER_PLAYER) {
+            int multiplier = computeWinMultiplier(currentTurn);
+            int pointsAwarded = cubeValue * multiplier;
+            String winType = switch (multiplier) {
+                case 3 -> " (Backgammon!)";
+                case 2 -> " (Gammon!)";
+                default -> "";
+            };
+            String prefix = currentTurn + " wins Game " + gameNumber + winType
+                    + " for " + pointsAwarded + " point" + (pointsAwarded == 1 ? "" : "s");
+            completeGameWin(currentTurn, pointsAwarded, prefix);
+            return toState();
+        }
+
+        Player finishedPlayer = currentTurn;
+        currentTurn = currentTurn.opponent();
+        status = GameStatus.WAITING_FOR_ROLL;
+        lastMessage = finishedPlayer + " completed their turn. " + currentTurn + " to roll.";
+        return toState();
+    }
+
+    private void updatePostMoveStatus() {
+        if (whiteBorneOff == CHECKERS_PER_PLAYER || blackBorneOff == CHECKERS_PER_PLAYER) {
+            remainingDice.clear();
+            status = GameStatus.WAITING_FOR_CONFIRM;
+            lastMessage = currentTurn + " bore off all checkers! Click Confirm to complete the win, or Undo.";
+        } else if (remainingDice.isEmpty()) {
+            status = GameStatus.WAITING_FOR_CONFIRM;
+            lastMessage = currentTurn + " played all dice. Click Confirm to end turn, or Undo.";
+        } else if (computeLegalMoves().isEmpty()) {
+            status = GameStatus.WAITING_FOR_CONFIRM;
+            lastMessage = currentTurn + " has no more legal moves. Click Confirm to end turn, or Undo.";
+        } else {
+            status = GameStatus.WAITING_FOR_MOVE;
+            lastMessage = currentTurn + " moved. Remaining dice: " + remainingDice;
+        }
+    }
+
+    private TurnSnapshot captureTurnSnapshot() {
+        return new TurnSnapshot(
+                Arrays.copyOf(points, points.length),
+                whiteBar,
+                blackBar,
+                whiteBorneOff,
+                blackBorneOff,
+                new ArrayList<>(remainingDice),
+                status,
+                lastMessage
+        );
+    }
+
+    private void restoreTurnSnapshot(TurnSnapshot snapshot) {
+        System.arraycopy(snapshot.points(), 0, points, 0, BOARD_SIZE);
+        whiteBar = snapshot.whiteBar();
+        blackBar = snapshot.blackBar();
+        whiteBorneOff = snapshot.whiteBorneOff();
+        blackBorneOff = snapshot.blackBorneOff();
+        remainingDice = new ArrayList<>(snapshot.remainingDice());
+        status = snapshot.status();
+        lastMessage = snapshot.lastMessage();
+    }
+
+    private void completeGameWin(Player winPlayer, int pointsAwarded, String messagePrefix) {
+        if (winPlayer == Player.WHITE) {
+            whiteScore += pointsAwarded;
+        } else {
+            blackScore += pointsAwarded;
+        }
+        remainingDice.clear();
+        undoStack.clear();
+        gameWinner = winPlayer;
+
+        if (getScore(winPlayer) >= matchLength) {
+            winner = winPlayer;
+            status = GameStatus.FINISHED;
+            if (matchLength == 1) {
+                lastMessage = winPlayer + " wins the game!";
+            } else {
+                lastMessage = messagePrefix + " and wins the match (" + whiteScore + "-" + blackScore + ")!";
+            }
+        } else {
+            winner = null;
+            status = GameStatus.GAME_OVER;
+            lastMessage = messagePrefix + ". Score: White " + whiteScore + " - Black " + blackScore
+                    + " (Match to " + matchLength + ").";
+        }
+    }
+
+    private int computeWinMultiplier(Player winPlayer) {
+        Player loser = winPlayer.opponent();
+        int loserBorneOff = loser == Player.WHITE ? whiteBorneOff : blackBorneOff;
+        if (loserBorneOff > 0) {
+            return 1;
+        }
+        if (getBarCount(loser) > 0) {
+            return 3;
+        }
+        if (winPlayer == Player.WHITE) {
+            for (int i = 0; i <= 5; i++) {
+                if (points[i] < 0) {
+                    return 3;
+                }
+            }
+        } else {
+            for (int i = 18; i < BOARD_SIZE; i++) {
+                if (points[i] > 0) {
+                    return 3;
+                }
+            }
+        }
+        return 2;
+    }
+
+    private int getScore(Player player) {
+        return player == Player.WHITE ? whiteScore : blackScore;
+    }
+
+    public GameState toState() {
+        List<MoveOption> legalMoves = status == GameStatus.WAITING_FOR_MOVE ? computeLegalMoves() : List.of();
+        List<PointMakeOption> pointMakeOptions = status == GameStatus.WAITING_FOR_MOVE ? computePointMakeOptions() : List.of();
+        boolean canUndo = (status == GameStatus.WAITING_FOR_MOVE || status == GameStatus.WAITING_FOR_CONFIRM)
+                && !undoStack.isEmpty();
+        boolean canConfirm = status == GameStatus.WAITING_FOR_CONFIRM;
+
+        return new GameState(
+                id,
+                Arrays.copyOf(points, points.length),
+                whiteBar,
+                blackBar,
+                whiteBorneOff,
+                blackBorneOff,
+                currentTurn,
+                status,
+                List.copyOf(dice),
+                List.copyOf(remainingDice),
+                legalMoves,
+                winner,
+                lastMessage,
+                gameMode,
+                cpuLevel,
+                lastCpuStrategy,
+                diceOwner,
+                matchLength,
+                whiteScore,
+                blackScore,
+                gameNumber,
+                cubeValue,
+                cubeOwner,
+                doubleOfferedBy,
+                crawfordGame,
+                canCurrentPlayerDouble(),
+                gameWinner,
+                pointMakeOptions,
+                canUndo,
+                canConfirm
+        );
+    }
+
+    private List<PointMakeOption> computePointMakeOptions() {
+        if (remainingDice.size() < 2) {
+            return List.of();
+        }
+        List<PointMakeOption> results = new ArrayList<>();
+        int direction = currentTurn == Player.WHITE ? -1 : 1;
+        int barCount = getBarCount(currentTurn);
+
+        for (int target = 0; target < BOARD_SIZE; target++) {
+            if (!canLandOn(currentTurn, target)) {
+                continue;
+            }
+            List<MoveOption> moves = findTwoCheckerMovesTo(target, direction, barCount);
+            if (moves != null) {
+                results.add(new PointMakeOption(target, moves));
+            }
+        }
+        return results;
+    }
+
+    private List<MoveOption> findTwoCheckerMovesTo(int target, int direction, int barCount) {
+        if (barCount >= 2) {
+            int requiredDie = currentTurn == Player.WHITE ? BOARD_SIZE - target : target + 1;
+            if (requiredDie >= 1 && requiredDie <= 6 && countDie(requiredDie) >= 2) {
+                return List.of(
+                        new MoveOption(MoveRequest.BAR, target, requiredDie),
+                        new MoveOption(MoveRequest.BAR, target, requiredDie)
+                );
+            }
+            return null;
+        }
+
+        if (barCount == 1) {
+            int entryDie = currentTurn == Player.WHITE ? BOARD_SIZE - target : target + 1;
+            if (entryDie < 1 || entryDie > 6 || countDie(entryDie) < 1) {
+                return null;
+            }
+            Set<Integer> distinctOther = new LinkedHashSet<>(remainingDice);
+            for (int d2 : distinctOther) {
+                if (d2 == entryDie && countDie(entryDie) < 2) {
+                    continue;
+                }
+                int src2 = target - direction * d2;
+                if (src2 >= 0 && src2 < BOARD_SIZE && hasOwnChecker(currentTurn, src2)) {
+                    return List.of(
+                            new MoveOption(MoveRequest.BAR, target, entryDie),
+                            new MoveOption(src2, target, d2)
+                    );
+                }
+            }
+            return null;
+        }
+
+        // No checkers on bar: prefer distinct dice from two different points
+        List<Integer> distinct = new ArrayList<>(new LinkedHashSet<>(remainingDice));
+        for (int i = 0; i < distinct.size(); i++) {
+            for (int j = i + 1; j < distinct.size(); j++) {
+                int d1 = distinct.get(i);
+                int d2 = distinct.get(j);
+                int src1 = target - direction * d1;
+                int src2 = target - direction * d2;
+                if (src1 >= 0 && src1 < BOARD_SIZE && src2 >= 0 && src2 < BOARD_SIZE
+                        && hasOwnChecker(currentTurn, src1) && hasOwnChecker(currentTurn, src2)) {
+                    return List.of(
+                            new MoveOption(src1, target, d1),
+                            new MoveOption(src2, target, d2)
+                    );
+                }
+            }
+        }
+
+        // Doubles: two checkers from the same point using the same die value twice
+        for (int d : distinct) {
+            if (countDie(d) >= 2) {
+                int src = target - direction * d;
+                if (src >= 0 && src < BOARD_SIZE && getOwnCount(currentTurn, src) >= 2) {
+                    return List.of(
+                            new MoveOption(src, target, d),
+                            new MoveOption(src, target, d)
+                    );
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private int countDie(int die) {
+        int count = 0;
+        for (int d : remainingDice) {
+            if (d == die) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private int getOwnCount(Player player, int point) {
+        return player == Player.WHITE ? Math.max(0, points[point]) : Math.max(0, -points[point]);
+    }
+
+    private void executeMove(MoveOption move) {
+        if (currentTurn == Player.WHITE) {
+            if (move.fromPoint() == MoveRequest.BAR) {
+                whiteBar--;
+            } else {
+                points[move.fromPoint()]--;
+            }
+
+            if (move.toPoint() == MoveRequest.BEAR_OFF) {
+                whiteBorneOff++;
+            } else {
+                if (points[move.toPoint()] == -1) {
+                    points[move.toPoint()] = 0;
+                    blackBar++;
+                }
+                points[move.toPoint()]++;
+            }
+        } else {
+            if (move.fromPoint() == MoveRequest.BAR) {
+                blackBar--;
+            } else {
+                points[move.fromPoint()]++;
+            }
+
+            if (move.toPoint() == MoveRequest.BEAR_OFF) {
+                blackBorneOff++;
+            } else {
+                if (points[move.toPoint()] == 1) {
+                    points[move.toPoint()] = 0;
+                    whiteBar++;
+                }
+                points[move.toPoint()]--;
+            }
+        }
+    }
+
+    private List<MoveOption> computeLegalMoves() {
+        Set<Integer> distinctDice = new LinkedHashSet<>(remainingDice);
+        List<MoveOption> options = new ArrayList<>();
+
+        if (getBarCount(currentTurn) > 0) {
+            for (int die : distinctDice) {
+                int entryPoint = currentTurn == Player.WHITE ? BOARD_SIZE - die : die - 1;
+                if (canLandOn(currentTurn, entryPoint)) {
+                    options.add(new MoveOption(MoveRequest.BAR, entryPoint, die));
+                }
+            }
+            return options;
+        }
+
+        boolean canBearOff = allCheckersInHomeBoard(currentTurn);
+        int direction = currentTurn == Player.WHITE ? -1 : 1;
+
+        for (int die : distinctDice) {
+            for (int from = 0; from < BOARD_SIZE; from++) {
+                if (!hasOwnChecker(currentTurn, from)) {
+                    continue;
+                }
+                int target = from + direction * die;
+                if (target >= 0 && target < BOARD_SIZE) {
+                    if (canLandOn(currentTurn, target)) {
+                        options.add(new MoveOption(from, target, die));
+                    }
+                } else if (canBearOff && canBearOffFrom(currentTurn, from, die)) {
+                    options.add(new MoveOption(from, MoveRequest.BEAR_OFF, die));
+                }
+            }
+        }
+        return options;
+    }
+
+    private boolean canBearOffFrom(Player player, int from, int die) {
+        if (player == Player.WHITE) {
+            int requiredDie = from + 1;
+            if (die == requiredDie) {
+                return true;
+            }
+            if (die > requiredDie) {
+                for (int i = from + 1; i <= 5; i++) {
+                    if (points[i] > 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        } else {
+            int requiredDie = BOARD_SIZE - from;
+            if (die == requiredDie) {
+                return true;
+            }
+            if (die > requiredDie) {
+                for (int i = 18; i < from; i++) {
+                    if (points[i] < 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+    }
+
+    private boolean allCheckersInHomeBoard(Player player) {
+        if (getBarCount(player) > 0) {
+            return false;
+        }
+        if (player == Player.WHITE) {
+            for (int i = 6; i < BOARD_SIZE; i++) {
+                if (points[i] > 0) {
+                    return false;
+                }
+            }
+            return true;
+        } else {
+            for (int i = 0; i < 18; i++) {
+                if (points[i] < 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private boolean hasOwnChecker(Player player, int point) {
+        return player == Player.WHITE ? points[point] > 0 : points[point] < 0;
+    }
+
+    private boolean canLandOn(Player player, int point) {
+        if (player == Player.WHITE) {
+            return points[point] >= -1;
+        }
+        return points[point] <= 1;
+    }
+
+    private int getBarCount(Player player) {
+        return player == Player.WHITE ? whiteBar : blackBar;
+    }
+
+    private record TurnSnapshot(
+            int[] points,
+            int whiteBar,
+            int blackBar,
+            int whiteBorneOff,
+            int blackBorneOff,
+            List<Integer> remainingDice,
+            GameStatus status,
+            String lastMessage
+    ) {
+    }
+}
