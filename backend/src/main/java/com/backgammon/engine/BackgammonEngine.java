@@ -5,6 +5,7 @@ import com.backgammon.model.CpuLevel;
 import com.backgammon.model.GameMode;
 import com.backgammon.model.GameState;
 import com.backgammon.model.GameStatus;
+import com.backgammon.model.GameWinType;
 import com.backgammon.model.MoveOption;
 import com.backgammon.model.MoveRequest;
 import com.backgammon.model.Player;
@@ -344,7 +345,7 @@ public class BackgammonEngine {
 
         String prefix = responder + " declined the double. " + doubler + " wins "
                 + cubeValue + " point" + (cubeValue == 1 ? "" : "s");
-        completeGameWin(doubler, cubeValue, prefix);
+        completeGameWin(doubler, cubeValue, GameWinType.DOUBLE_DROP, prefix);
         return toState();
     }
 
@@ -518,14 +519,19 @@ public class BackgammonEngine {
         if (whiteBorneOff == CHECKERS_PER_PLAYER || blackBorneOff == CHECKERS_PER_PLAYER) {
             int multiplier = computeWinMultiplier(currentTurn);
             int pointsAwarded = cubeValue * multiplier;
-            String winType = switch (multiplier) {
+            String winTypeLabel = switch (multiplier) {
                 case 3 -> " (Backgammon!)";
                 case 2 -> " (Gammon!)";
                 default -> "";
             };
-            String prefix = currentTurn + " wins Game " + gameNumber + winType
+            GameWinType winType = switch (multiplier) {
+                case 3 -> GameWinType.BACKGAMMON;
+                case 2 -> GameWinType.GAMMON;
+                default -> GameWinType.SINGLE;
+            };
+            String prefix = currentTurn + " wins Game " + gameNumber + winTypeLabel
                     + " for " + pointsAwarded + " point" + (pointsAwarded == 1 ? "" : "s");
-            completeGameWin(currentTurn, pointsAwarded, prefix);
+            completeGameWin(currentTurn, pointsAwarded, winType, prefix);
             return toState();
         }
 
@@ -676,7 +682,7 @@ public class BackgammonEngine {
         }
     }
 
-    private void completeGameWin(Player winPlayer, int pointsAwarded, String messagePrefix) {
+    private void completeGameWin(Player winPlayer, int pointsAwarded, GameWinType winType, String messagePrefix) {
         if (winPlayer == Player.WHITE) {
             whiteScore += pointsAwarded;
         } else {
@@ -687,7 +693,7 @@ public class BackgammonEngine {
         gameWinner = winPlayer;
 
         boolean wonMatch = getScore(winPlayer) >= matchLength;
-        currentGameEvents().add(new GameWinEvent(winPlayer, pointsAwarded, wonMatch));
+        currentGameEvents().add(new GameWinEvent(winPlayer, pointsAwarded, wonMatch, winType));
 
         if (wonMatch) {
             winner = winPlayer;
@@ -775,7 +781,7 @@ public class BackgammonEngine {
         redoSnapshot = null;
         String prefix = resigningPlayer + " resigned. " + winnerPlayer + " wins "
                 + points + " point" + (points == 1 ? "" : "s");
-        completeGameWin(winnerPlayer, points, prefix);
+        completeGameWin(winnerPlayer, points, GameWinType.RESIGN, prefix);
         return toState();
     }
 
@@ -1308,6 +1314,274 @@ public class BackgammonEngine {
         return player == Player.WHITE ? whiteBar : blackBar;
     }
 
+    public EngineSnapshot exportSnapshot() {
+        List<EngineSnapshot.SerializedMatchGame> serializedGames = new ArrayList<>(matchGames.size());
+        for (MatchGameRecord game : matchGames) {
+            List<EngineSnapshot.SerializedMatchEvent> serializedEvents = new ArrayList<>(game.events().size());
+            for (MatchEvent event : game.events()) {
+                serializedEvents.add(serializeMatchEvent(event));
+            }
+            serializedGames.add(new EngineSnapshot.SerializedMatchGame(
+                    game.gameNumber(),
+                    game.startWhiteScore(),
+                    game.startBlackScore(),
+                    serializedEvents
+            ));
+        }
+
+        List<EngineSnapshot.SerializedCompletedTurn> serializedTurns = new ArrayList<>(completedTurns.size());
+        for (CompletedTurn turn : completedTurns) {
+            serializedTurns.add(new EngineSnapshot.SerializedCompletedTurn(
+                    turn.gameNumber(),
+                    turn.turnNumber(),
+                    turn.player(),
+                    List.copyOf(turn.dice()),
+                    serializeBoard(turn.startBoard()),
+                    List.copyOf(turn.playedMoves()),
+                    serializeBoard(turn.endBoard())
+            ));
+        }
+
+        return new EngineSnapshot(
+                id,
+                Arrays.copyOf(points, points.length),
+                whiteBar,
+                blackBar,
+                whiteBorneOff,
+                blackBorneOff,
+                currentTurn,
+                status,
+                List.copyOf(dice),
+                List.copyOf(remainingDice),
+                diceOwner,
+                winner,
+                gameWinner,
+                lastMessage,
+                gameMode,
+                cpuLevel,
+                lastCpuStrategy,
+                matchLength,
+                whiteScore,
+                blackScore,
+                gameNumber,
+                cubeValue,
+                cubeOwner,
+                doubleOfferedBy,
+                crawfordGame,
+                crawfordUsed,
+                openingRollCompleted,
+                turnNumber,
+                matchStartedAt != null ? matchStartedAt.toString() : null,
+                serializedGames,
+                serializedTurns,
+                turnStartBoard != null ? serializeBoard(turnStartBoard) : null,
+                List.copyOf(turnStartDice),
+                List.copyOf(playedMovesInTurn)
+        );
+    }
+
+    public static BackgammonEngine fromSnapshot(EngineSnapshot snapshot) {
+        BackgammonEngine engine = new BackgammonEngine(
+                snapshot.id(),
+                snapshot.gameMode(),
+                snapshot.cpuLevel(),
+                snapshot.matchLength()
+        );
+        if (snapshot.points() != null && snapshot.points().length == BOARD_SIZE) {
+            System.arraycopy(snapshot.points(), 0, engine.points, 0, BOARD_SIZE);
+        }
+        engine.whiteBar = snapshot.whiteBar();
+        engine.blackBar = snapshot.blackBar();
+        engine.whiteBorneOff = snapshot.whiteBorneOff();
+        engine.blackBorneOff = snapshot.blackBorneOff();
+        engine.currentTurn = snapshot.currentTurn() != null ? snapshot.currentTurn() : Player.WHITE;
+        engine.status = snapshot.status() != null ? snapshot.status() : GameStatus.WAITING_FOR_ROLL;
+        engine.dice = snapshot.dice() != null ? new ArrayList<>(snapshot.dice()) : new ArrayList<>();
+        engine.remainingDice = snapshot.remainingDice() != null ? new ArrayList<>(snapshot.remainingDice()) : new ArrayList<>();
+        engine.diceOwner = snapshot.diceOwner();
+        engine.winner = snapshot.winner();
+        engine.gameWinner = snapshot.gameWinner();
+        engine.lastMessage = snapshot.lastMessage();
+        engine.lastCpuStrategy = snapshot.lastCpuStrategy();
+        engine.whiteScore = snapshot.whiteScore();
+        engine.blackScore = snapshot.blackScore();
+        engine.gameNumber = snapshot.gameNumber() > 0 ? snapshot.gameNumber() : 1;
+        engine.cubeValue = snapshot.cubeValue() > 0 ? snapshot.cubeValue() : 1;
+        engine.cubeOwner = snapshot.cubeOwner();
+        engine.doubleOfferedBy = snapshot.doubleOfferedBy();
+        engine.crawfordGame = snapshot.crawfordGame();
+        engine.crawfordUsed = snapshot.crawfordUsed();
+        engine.openingRollCompleted = snapshot.openingRollCompleted();
+        engine.turnNumber = snapshot.turnNumber();
+        engine.matchStartedAt = snapshot.matchStartedAt() != null && !snapshot.matchStartedAt().isBlank()
+                ? Instant.parse(snapshot.matchStartedAt())
+                : Instant.now();
+
+        engine.matchGames.clear();
+        if (snapshot.matchGames() != null && !snapshot.matchGames().isEmpty()) {
+            for (EngineSnapshot.SerializedMatchGame game : snapshot.matchGames()) {
+                List<MatchEvent> events = new ArrayList<>();
+                if (game.events() != null) {
+                    for (EngineSnapshot.SerializedMatchEvent ev : game.events()) {
+                        events.add(deserializeMatchEvent(ev));
+                    }
+                }
+                engine.matchGames.add(new MatchGameRecord(
+                        game.gameNumber(),
+                        game.startWhiteScore(),
+                        game.startBlackScore(),
+                        events
+                ));
+            }
+        } else {
+            engine.matchGames.add(new MatchGameRecord(engine.gameNumber, engine.whiteScore, engine.blackScore, new ArrayList<>()));
+        }
+
+        engine.completedTurns.clear();
+        engine.lastCompletedTurn = null;
+        engine.lastHumanTurn = null;
+        if (snapshot.completedTurns() != null) {
+            for (EngineSnapshot.SerializedCompletedTurn turn : snapshot.completedTurns()) {
+                CompletedTurn ct = new CompletedTurn(
+                        turn.gameNumber(),
+                        turn.turnNumber(),
+                        turn.player(),
+                        turn.dice() != null ? List.copyOf(turn.dice()) : List.of(),
+                        deserializeBoard(turn.startBoard()),
+                        turn.playedMoves() != null ? List.copyOf(turn.playedMoves()) : List.of(),
+                        deserializeBoard(turn.endBoard())
+                );
+                engine.completedTurns.add(ct);
+                engine.lastCompletedTurn = ct;
+                boolean isCpuMove = engine.gameMode == GameMode.ONE_PLAYER && ct.player() == Player.BLACK;
+                if (!isCpuMove) {
+                    engine.lastHumanTurn = ct;
+                }
+            }
+        }
+
+        engine.turnStartBoard = snapshot.turnStartBoard() != null ? deserializeBoard(snapshot.turnStartBoard()) : null;
+        engine.turnStartDice = snapshot.turnStartDice() != null ? List.copyOf(snapshot.turnStartDice()) : List.of();
+        engine.playedMovesInTurn.clear();
+        if (snapshot.playedMovesInTurn() != null) {
+            engine.playedMovesInTurn.addAll(snapshot.playedMovesInTurn());
+        }
+        engine.undoStack.clear();
+        engine.redoSnapshot = null;
+        return engine;
+    }
+
+    public static EngineSnapshot.SerializedMatchEvent serializeMatchEvent(MatchEvent event) {
+        if (event instanceof TurnRollEvent turn) {
+            return new EngineSnapshot.SerializedMatchEvent(
+                    "TURN_ROLL",
+                    turn.player(),
+                    turn.die1(),
+                    turn.die2(),
+                    turn.moves() != null ? List.copyOf(turn.moves()) : List.of(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+            );
+        }
+        if (event instanceof DoubleOfferEvent dbl) {
+            return new EngineSnapshot.SerializedMatchEvent(
+                    "DOUBLE_OFFER",
+                    dbl.player(),
+                    null,
+                    null,
+                    null,
+                    dbl.newCubeValue(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+            );
+        }
+        if (event instanceof DoubleResponseEvent resp) {
+            return new EngineSnapshot.SerializedMatchEvent(
+                    "DOUBLE_RESPONSE",
+                    resp.player(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    resp.accepted(),
+                    null,
+                    null,
+                    null,
+                    null
+            );
+        }
+        if (event instanceof GameWinEvent win) {
+            return new EngineSnapshot.SerializedMatchEvent(
+                    "GAME_WIN",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    win.winner(),
+                    win.pointsAwarded(),
+                    win.wonMatch(),
+                    win.winType()
+            );
+        }
+        throw new IllegalArgumentException("Unsupported MatchEvent type: " + event);
+    }
+
+    public static MatchEvent deserializeMatchEvent(EngineSnapshot.SerializedMatchEvent event) {
+        return switch (event.type()) {
+            case "TURN_ROLL" -> new TurnRollEvent(
+                    event.player(),
+                    event.die1() != null ? event.die1() : 0,
+                    event.die2() != null ? event.die2() : 0,
+                    event.moves() != null ? List.copyOf(event.moves()) : List.of()
+            );
+            case "DOUBLE_OFFER" -> new DoubleOfferEvent(
+                    event.player(),
+                    event.newCubeValue() != null ? event.newCubeValue() : 2
+            );
+            case "DOUBLE_RESPONSE" -> new DoubleResponseEvent(
+                    event.player(),
+                    Boolean.TRUE.equals(event.accepted())
+            );
+            case "GAME_WIN" -> new GameWinEvent(
+                    event.winner(),
+                    event.pointsAwarded() != null ? event.pointsAwarded() : 1,
+                    Boolean.TRUE.equals(event.wonMatch()),
+                    event.winType() != null ? event.winType() : GameWinType.SINGLE
+            );
+            default -> throw new IllegalArgumentException("Unknown MatchEvent type: " + event.type());
+        };
+    }
+
+    private static EngineSnapshot.SerializedBoard serializeBoard(BoardSnapshot board) {
+        return new EngineSnapshot.SerializedBoard(
+                Arrays.copyOf(board.getPoints(), BOARD_SIZE),
+                board.getBarCount(Player.WHITE),
+                board.getBarCount(Player.BLACK),
+                board.getBorneOff(Player.WHITE),
+                board.getBorneOff(Player.BLACK)
+        );
+    }
+
+    private static BoardSnapshot deserializeBoard(EngineSnapshot.SerializedBoard board) {
+        int[] boardPoints = board != null && board.points() != null && board.points().length == BOARD_SIZE
+                ? Arrays.copyOf(board.points(), BOARD_SIZE)
+                : new int[BOARD_SIZE];
+        int wBar = board != null ? board.whiteBar() : 0;
+        int bBar = board != null ? board.blackBar() : 0;
+        int wOff = board != null ? board.whiteBorneOff() : 0;
+        int bOff = board != null ? board.blackBorneOff() : 0;
+        return new BoardSnapshot(boardPoints, wBar, bBar, wOff, bOff);
+    }
+
     public sealed interface MatchEvent permits TurnRollEvent, DoubleOfferEvent, DoubleResponseEvent, GameWinEvent {
     }
 
@@ -1320,7 +1594,10 @@ public class BackgammonEngine {
     public record DoubleResponseEvent(Player player, boolean accepted) implements MatchEvent {
     }
 
-    public record GameWinEvent(Player winner, int pointsAwarded, boolean wonMatch) implements MatchEvent {
+    public record GameWinEvent(Player winner, int pointsAwarded, boolean wonMatch, GameWinType winType) implements MatchEvent {
+        public GameWinEvent(Player winner, int pointsAwarded, boolean wonMatch) {
+            this(winner, pointsAwarded, wonMatch, GameWinType.SINGLE);
+        }
     }
 
     public record MatchGameRecord(
