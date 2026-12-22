@@ -42,6 +42,7 @@ interface AnalysisPanelProps {
   onToggleShowCorrectMove: () => void;
   onRetryAnalyze?: () => void;
   onExportMat?: () => void;
+  onOpenStudyReport?: () => void;
 }
 
 type AnalysisTab = 'simple' | 'detailed' | 'raw';
@@ -131,6 +132,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
   onToggleShowCorrectMove,
   onRetryAnalyze,
   onExportMat,
+  onOpenStudyReport,
 }) => {
   const [activeTab, setActiveTab] = useState<AnalysisTab>('simple');
   const avgLoss = stats.turnsAnalyzed > 0 ? stats.totalEquityLoss / stats.turnsAnalyzed : 0;
@@ -212,6 +214,16 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
               title="Download match in Jellyfish .mat format"
             >
               Export .mat
+            </button>
+          ) : null}
+          {onOpenStudyReport ? (
+            <button
+              type="button"
+              className="btn export-mat-btn"
+              onClick={onOpenStudyReport}
+              title="Generate Post-Match Study Report with Gemini"
+            >
+              Study Report
             </button>
           ) : null}
         </div>

@@ -322,6 +322,124 @@ export interface DoubleSuggestionResponse {
   durationMs: number;
 }
 
+export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-4-neon';
+
+export interface StudyReportRequest {
+  player?: Player;
+  model?: GeminiModelId;
+  blunderThreshold?: number;
+}
+
+export interface StudyFollowUpRequest {
+  interactionId: string;
+  question: string;
+  model?: GeminiModelId;
+}
+
+export interface StudyFollowUpResponse {
+  interactionId: string;
+  answer: string;
+  model: string;
+  provider: string;
+}
+
+export interface GeminiStatusResponse {
+  configured: boolean;
+  defaultModel: string;
+  availableModels: string[];
+}
+
+export interface PositionTypeStat {
+  positionType: string;
+  label: string;
+  turnCount: number;
+  totalEquityLoss: number;
+  avgEquityLoss: number;
+  blunderCount: number;
+}
+
+export interface KeyMoment {
+  gameNumber: number;
+  turnNumber: number;
+  player: Player;
+  dice: number[];
+  playedNotation: string;
+  bestNotation: string;
+  equityLoss: number;
+  blunderLevel: BlunderLevel;
+  blunderLabel: string;
+  positionType: string;
+  originalBoard: BoardPreview;
+  playedBoard: BoardPreview;
+  bestBoard: BoardPreview;
+  notableDeltas: string[];
+  coachTakeaway: string;
+  conceptTag: string;
+}
+
+export interface RecurringLeak {
+  category: string;
+  title: string;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW' | string;
+  evidence: string;
+  fix: string;
+}
+
+export interface StudyDrill {
+  title: string;
+  focusArea: string;
+  drillDescription: string;
+  goal: string;
+}
+
+export interface MatchStudySummaryStats {
+  totalTurnsAnalyzed: number;
+  bestMoveCount: number;
+  minorMistakeCount: number;
+  mistakeCount: number;
+  blunderCount: number;
+  hugeBlunderCount: number;
+  totalEquityLoss: number;
+  averageEquityLoss: number;
+  estimatedPr: number;
+  skillTier: string;
+}
+
+export interface MatchStudyReportResponse {
+  gameId: string;
+  analyzedPlayer: Player;
+  opponentName: string;
+  gameMode: GameMode;
+  cpuLevel: CpuLevel;
+  matchLength: number;
+  whiteScore: number;
+  blackScore: number;
+  matchFinished: boolean;
+  winner: Player | null;
+  provider: string;
+  model: string;
+  interactionId: string | null;
+  fallbackNotice: string | null;
+  stats: MatchStudySummaryStats;
+  positionTypeBreakdown: PositionTypeStat[];
+  headline: string;
+  executiveSummary: string;
+  strengths: string[];
+  recurringLeaks: RecurringLeak[];
+  keyMoments: KeyMoment[];
+  cubeFeedback: string;
+  studyPlan: StudyDrill[];
+  nextMatchFocus: string;
+  matTranscript: string;
+  durationMs: number;
+}
+
+export interface StudyChatMessage {
+  role: 'user' | 'coach';
+  text: string;
+  model?: string;
+}
+
 export type BoardThemeId =
   | 'classic-walnut'
   | 'tournament-emerald'

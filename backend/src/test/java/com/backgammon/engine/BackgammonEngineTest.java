@@ -453,4 +453,41 @@ class BackgammonEngineTest {
         assertThat(leaderTurn.currentTurn()).isEqualTo(Player.WHITE);
         assertThat(leaderTurn.canDouble()).isFalse();
     }
+
+    @Test
+    void completedTurnsTrackHistoryAndRollbackOnRedo() {
+        BackgammonEngine engine = new BackgammonEngine("history-1", GameMode.TWO_PLAYER, CpuLevel.INTERMEDIATE, 3);
+        assertThat(engine.getCompletedTurns()).isEmpty();
+
+        engine.rollDice(3, 1);
+        engine.applyMove(new MoveRequest(7, 4));
+        engine.applyMove(new MoveRequest(5, 4));
+        engine.confirmTurn();
+
+        assertThat(engine.getCompletedTurns()).hasSize(1);
+        assertThat(engine.getCompletedTurns().get(0).player()).isEqualTo(Player.WHITE);
+
+        // Redoing the turn removes it from completedTurns so it is never duplicated
+        engine.redoLastTurn();
+        assertThat(engine.getCompletedTurns()).isEmpty();
+        assertThat(engine.getLastCompletedTurn()).isNull();
+        assertThat(engine.getLastHumanTurn()).isNull();
+
+        engine.applyMove(new MoveRequest(7, 4));
+        engine.applyMove(new MoveRequest(5, 4));
+        engine.confirmTurn();
+        assertThat(engine.getCompletedTurns()).hasSize(1);
+
+        engine.rollDice(3, 1);
+        engine.applyMove(new MoveRequest(16, 19));
+        engine.applyMove(new MoveRequest(18, 19));
+        engine.confirmTurn();
+        assertThat(engine.getCompletedTurns()).hasSize(2);
+        assertThat(engine.getCompletedTurns().get(1).player()).isEqualTo(Player.BLACK);
+
+        // Redoing Black's turn restores White as lastCompletedTurn
+        engine.redoLastTurn();
+        assertThat(engine.getCompletedTurns()).hasSize(1);
+        assertThat(engine.getLastCompletedTurn().player()).isEqualTo(Player.WHITE);
+    }
 }

@@ -14,15 +14,19 @@ PowerShell (Windows):
 
 ```powershell
 .\start.ps1
+# Optional: specify a Spring profile for the backend (defaults to "local")
+.\start.ps1 -Profile prod
 ```
 
 Bash (Git Bash / macOS / Linux):
 
 ```bash
 ./start.sh
+# Optional: specify a Spring profile for the backend (defaults to "local")
+./start.sh --profile prod
 ```
 
-The script checks for `mvn` and `npm`, runs `npm install` in `frontend/` if needed, starts both services, and stops both on `Ctrl+C`.
+The script checks for `mvn` and `npm`, runs `npm install` in `frontend/` if needed, starts both services (with the backend running under the `local` Spring profile by default), and stops both on `Ctrl+C`.
 
 ## Running the Backend
 
@@ -46,6 +50,24 @@ The API runs on `http://localhost:8080`:
 - `POST /api/games/{id}/cpu-step` — Execute one step (double decision, roll, or single move) of the CPU turn in 1-player mode
 - `POST /api/games/{id}/cpu-turn` — Execute the entire CPU turn in 1-player mode
 - `POST /api/games/{id}/reset` — Reset the match/game to the starting position
+- `GET /api/games/gemini/status` — Check whether the Gemini API key is configured and list available models
+- `POST /api/games/{id}/study-report` — Generate a Post-Match Study Report grounded on GNU Backgammon evaluations and the Jellyfish `.mat` transcript (uses Gemini 4 via the Interactions API when `GOOGLE_API_KEY` is set, with automatic local GNUbg fallback)
+- `POST /api/games/{id}/study-report/ask` — Ask stateful follow-up coaching questions about the generated study report (`previousInteractionId`)
+
+## Post-Match Study Report (Gemini API)
+
+Click **Study Report** in the controls bar, analysis panel, or **Options** menu to generate a full-match review powered by GNU Backgammon neural network evaluations and the **Gemini Interactions API** (`com.google.genai:google-genai:2.6.0`).
+
+- **Models**: Choose between **Fast · Hydrogen** (`gemini-4-hydrogen`, default) and **Deep · Neon** (`gemini-4-neon`).
+- **Features**: Estimated PR & skill tier, position-type equity loss breakdown, recurring leaks, interactive key moments (**Before / Played / Best** board preview), personalized study drills, Markdown export (`.md`), and stateful **Ask Coach** follow-up Q&A.
+- **Configuration**: Set `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) in your environment before starting the backend:
+
+```powershell
+$env:GOOGLE_API_KEY = "your-api-key"
+.\start.ps1
+```
+
+If no API key is configured (or the Gemini API call fails), the backend automatically falls back to a deterministic GNU Backgammon local study report.
 
 ## Game Modes, Match Length & Doubling
 

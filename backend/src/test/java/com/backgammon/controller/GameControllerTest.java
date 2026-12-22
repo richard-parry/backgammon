@@ -606,6 +606,43 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.summary").isNotEmpty());
     }
 
+    @Test
+    void studyReportAndGeminiStatusEndpointsWorkEndToEnd() throws Exception {
+        mockMvc.perform(get("/api/games/gemini/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultModel").value("gemini-4-hydrogen"))
+                .andExpect(jsonPath("$.availableModels").isArray())
+                .andExpect(jsonPath("$.availableModels[0]").value("gemini-4-hydrogen"));
+
+        MvcResult created = mockMvc.perform(post("/api/games"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asText();
+
+        // Before any completed turns, study-report returns 400
+        mockMvc.perform(post("/api/games/{id}/study-report", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        completeWhiteTurn(gameId);
+
+        mockMvc.perform(post("/api/games/{id}/study-report", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"player\":\"WHITE\",\"model\":\"gemini-4-hydrogen\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gameId").value(gameId))
+                .andExpect(jsonPath("$.analyzedPlayer").value("WHITE"))
+                .andExpect(jsonPath("$.stats.totalTurnsAnalyzed").value(1))
+                .andExpect(jsonPath("$.keyMoments").isArray())
+                .andExpect(jsonPath("$.studyPlan").isArray())
+                .andExpect(jsonPath("$.matTranscript").isNotEmpty());
+
+        java.nio.file.Path logPath = matchLogger.getMatchLogPath(gameId).orElseThrow();
+        assertThat(java.nio.file.Files.readString(logPath)).contains("[STUDY_REPORT]");
+    }
+
     private void completeWhiteTurn(String gameId) throws Exception {
         MvcResult rolled = mockMvc.perform(post("/api/games/{id}/roll", gameId))
                 .andExpect(status().isOk())

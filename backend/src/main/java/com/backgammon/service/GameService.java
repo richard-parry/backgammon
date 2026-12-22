@@ -6,6 +6,14 @@ import com.backgammon.analysis.AnalysisModels.ExplanationResult;
 import com.backgammon.analysis.AnalysisModels.MoveAnalysisResponse;
 import com.backgammon.analysis.AnalysisModels.MoveSuggestionResponse;
 import com.backgammon.analysis.BlunderClassifier;
+import com.backgammon.analysis.GeminiStudyClient;
+import com.backgammon.analysis.MatchStudyModels.GeminiStatusResponse;
+import com.backgammon.analysis.MatchStudyModels.MatchStudyReportResponse;
+import com.backgammon.analysis.MatchStudyModels.StudyFollowUpRequest;
+import com.backgammon.analysis.MatchStudyModels.StudyFollowUpResponse;
+import com.backgammon.analysis.MatchStudyModels.StudyReportRequest;
+import com.backgammon.analysis.MatchStudyReportService;
+import com.backgammon.analysis.MatchStudyReportService.MatchStudyInput;
 import com.backgammon.analysis.MoveAnalysisService;
 import com.backgammon.engine.BackgammonEngine;
 import com.backgammon.engine.BackgammonEngine.CompletedTurn;
@@ -34,6 +42,8 @@ import org.springframework.stereotype.Service;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -50,20 +60,31 @@ public class GameService {
     private final CpuPlayerService cpuPlayerService;
     private final MatchLogger matchLogger;
     private final MoveAnalysisService moveAnalysisService;
+    private final MatchStudyReportService matchStudyReportService;
 
     @Autowired
     public GameService(
             CpuPlayerService cpuPlayerService,
             MatchLogger matchLogger,
-            MoveAnalysisService moveAnalysisService
+            MoveAnalysisService moveAnalysisService,
+            MatchStudyReportService matchStudyReportService
     ) {
         this.cpuPlayerService = cpuPlayerService;
         this.matchLogger = matchLogger;
         this.moveAnalysisService = moveAnalysisService;
+        this.matchStudyReportService = matchStudyReportService;
+    }
+
+    public GameService(
+            CpuPlayerService cpuPlayerService,
+            MatchLogger matchLogger,
+            MoveAnalysisService moveAnalysisService
+    ) {
+        this(cpuPlayerService, matchLogger, moveAnalysisService, null);
     }
 
     public GameService(CpuPlayerService cpuPlayerService, MatchLogger matchLogger) {
-        this(cpuPlayerService, matchLogger, null);
+        this(cpuPlayerService, matchLogger, null, null);
     }
 
     public GameState createGame() {
@@ -561,6 +582,76 @@ public class GameService {
             return moveAnalysisService.suggestDoubleResponse(id, state, board);
         } catch (Throwable ex) {
             matchLogger.logException(id, "suggestDoubleResponse", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public GeminiStatusResponse getGeminiStatus() {
+        if (matchStudyReportService == null) {
+            return new GeminiStatusResponse(
+                    false,
+                    GeminiStudyClient.DEFAULT_MODEL,
+                    GeminiStudyClient.AVAILABLE_MODELS
+            );
+        }
+        return matchStudyReportService.getGeminiStatus();
+    }
+
+    public MatchStudyReportResponse generateStudyReport(String id, StudyReportRequest request) {
+        try {
+            if (matchStudyReportService == null) {
+                throw new IllegalStateException("Match study report service is not configured.");
+            }
+            GameSession session = findSession(id);
+            MatchStudyInput input;
+            synchronized (session) {
+                GameState state = session.engine.toState();
+                String opponentName = JellyfishMatFormatter.player2Name(session.engine);
+                String matTranscript = JellyfishMatFormatter.format(session.engine);
+                List<CompletedTurn> turns = session.engine.getCompletedTurns();
+                List<BackgammonEngine.MatchGameRecord> matchGames = session.engine.getMatchGames();
+
+                Map<String, MoveAnalysisResponse> cachedByTurn = new HashMap<>();
+                for (MoveAnalysisResponse cached : session.analysisCache.values()) {
+                    String key = cached.gameNumber() + ":" + cached.turnNumber();
+                    cachedByTurn.putIfAbsent(key, cached);
+                }
+
+                input = new MatchStudyInput(
+                        id,
+                        state.gameMode(),
+                        state.cpuLevel(),
+                        state.matchLength(),
+                        state.whiteScore(),
+                        state.blackScore(),
+                        state.status() == GameStatus.FINISHED,
+                        state.winner(),
+                        opponentName,
+                        turns,
+                        matchGames,
+                        matTranscript,
+                        cachedByTurn
+                );
+            }
+
+            MatchStudyReportResponse report = matchStudyReportService.generateReport(input, request);
+            matchLogger.logStudyReport(report);
+            return report;
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "generateStudyReport", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public StudyFollowUpResponse askStudyReportFollowUp(String id, StudyFollowUpRequest request) {
+        try {
+            if (matchStudyReportService == null) {
+                throw new IllegalStateException("Match study report service is not configured.");
+            }
+            findSession(id);
+            return matchStudyReportService.askFollowUp(request);
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "askStudyReportFollowUp", ex);
             throw rethrowUnchecked(ex);
         }
     }

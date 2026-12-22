@@ -5,6 +5,11 @@ import com.backgammon.analysis.AnalysisModels.DoubleSuggestionResponse;
 import com.backgammon.analysis.AnalysisModels.ExplanationResult;
 import com.backgammon.analysis.AnalysisModels.MoveAnalysisResponse;
 import com.backgammon.analysis.AnalysisModels.MoveSuggestionResponse;
+import com.backgammon.analysis.MatchStudyModels.GeminiStatusResponse;
+import com.backgammon.analysis.MatchStudyModels.MatchStudyReportResponse;
+import com.backgammon.analysis.MatchStudyModels.StudyFollowUpRequest;
+import com.backgammon.analysis.MatchStudyModels.StudyFollowUpResponse;
+import com.backgammon.analysis.MatchStudyModels.StudyReportRequest;
 import com.backgammon.model.CreateGameRequest;
 import com.backgammon.model.DoubleResponseRequest;
 import com.backgammon.model.GameSettingsRequest;
@@ -161,5 +166,26 @@ public class GameController {
     @PostMapping("/{id}/suggest-double")
     public DoubleSuggestionResponse suggestDoubleResponse(@PathVariable String id) {
         return gameService.suggestDoubleResponse(id);
+    }
+
+    @GetMapping("/gemini/status")
+    public GeminiStatusResponse getGeminiStatus() {
+        return gameService.getGeminiStatus();
+    }
+
+    @PostMapping("/{id}/study-report")
+    public MatchStudyReportResponse generateStudyReport(
+            @PathVariable String id,
+            @RequestBody(required = false) StudyReportRequest request
+    ) {
+        return gameService.generateStudyReport(id, request);
+    }
+
+    @PostMapping("/{id}/study-report/ask")
+    public StudyFollowUpResponse askStudyReportFollowUp(
+            @PathVariable String id,
+            @RequestBody StudyFollowUpRequest request
+    ) {
+        return gameService.askStudyReportFollowUp(id, request);
     }
 }

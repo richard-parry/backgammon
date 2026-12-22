@@ -1,6 +1,7 @@
 package com.backgammon.logging;
 
 import com.backgammon.analysis.AnalysisModels.MoveAnalysisResponse;
+import com.backgammon.analysis.MatchStudyModels.MatchStudyReportResponse;
 import com.backgammon.model.ClientErrorReport;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.GameState;
@@ -420,6 +421,31 @@ public class MatchLogger {
         );
         log.info("ANALYSIS [{}]: {}", analysis.gameId(), details);
         append(analysis.gameId(), file, formatLine("ANALYSIS", details));
+    }
+
+    public void logStudyReport(MatchStudyReportResponse report) {
+        if (report == null || report.gameId() == null) {
+            return;
+        }
+        Path file = getOrCreateMatchLogPath(report.gameId());
+        int blunders = report.stats() != null
+                ? report.stats().blunderCount() + report.stats().hugeBlunderCount()
+                : 0;
+        int turns = report.stats() != null ? report.stats().totalTurnsAnalyzed() : 0;
+        double pr = report.stats() != null ? report.stats().estimatedPr() : 0.0;
+        String details = String.format(
+                java.util.Locale.ROOT,
+                "player=%s provider=%s model=%s turns=%d blunders=%d pr=%.1f durationMs=%d",
+                report.analyzedPlayer(),
+                safe(report.provider()),
+                safe(report.model()),
+                turns,
+                blunders,
+                pr,
+                report.durationMs()
+        );
+        log.info("STUDY_REPORT [{}]: {}", report.gameId(), details);
+        append(report.gameId(), file, formatLine("STUDY_REPORT", details));
     }
 
     public void logClientError(ClientErrorReport report) {

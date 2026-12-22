@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   analyzeLastTurn,
+  askStudyReportFollowUp,
   confirmTurn,
   createGame,
   executeCpuStep,
   exportMatchMat,
+  generateStudyReport,
   getGame,
   makeMove,
   makeMoveBatch,
@@ -25,6 +27,7 @@ import {
 import { AnalysisPanel, AnalysisSessionStats } from './components/AnalysisPanel';
 import { Board } from './components/Board';
 import { Controls } from './components/Controls';
+import { MatchStudyReportModal } from './components/MatchStudyReportModal';
 import { NewMatchModal } from './components/NewMatchModal';
 import { OptionsMenu } from './components/OptionsMenu';
 import { ResignModal } from './components/ResignModal';
@@ -41,9 +44,14 @@ import {
   DoubleSuggestionResponse,
   GameMode,
   GameState,
+  GeminiModelId,
+  KeyMoment,
   MatchLength,
+  MatchStudyReportResponse,
   MoveAnalysisResponse,
   MoveSuggestionResponse,
+  Player,
+  StudyChatMessage,
 } from './types/game';
 import { playSoundEffect } from './utils/soundEffects';
 import './App.css';
@@ -198,6 +206,19 @@ export const App: React.FC = () => {
   const [newMatchModalOpen, setNewMatchModalOpen] = useState(false);
   const [resignModalOpen, setResignModalOpen] = useState(false);
   const [resignRejection, setResignRejection] = useState<string | null>(null);
+  const [studyReportOpen, setStudyReportOpen] = useState(false);
+  const [studyReport, setStudyReport] = useState<MatchStudyReportResponse | null>(null);
+  const [studyReportLoading, setStudyReportLoading] = useState(false);
+  const [studyReportError, setStudyReportError] = useState<string | null>(null);
+  const [studyModel, setStudyModel] = useState<GeminiModelId>('gemini-4-hydrogen');
+  const [studyPlayer, setStudyPlayer] = useState<Player>('WHITE');
+  const [studyChatMessages, setStudyChatMessages] = useState<StudyChatMessage[]>([]);
+  const [studyChatLoading, setStudyChatLoading] = useState(false);
+  const [studyChatError, setStudyChatError] = useState<string | null>(null);
+  const [studyMomentPreview, setStudyMomentPreview] = useState<{
+    moment: KeyMoment;
+    view: 'original' | 'played' | 'best';
+  } | null>(null);
   const [sessionStats, setSessionStats] = useState<AnalysisSessionStats>({
     turnsAnalyzed: 0,
     blunderCount: 0,
@@ -316,6 +337,14 @@ export const App: React.FC = () => {
     setPreviewMode('live');
     setPendingRedoDecision(false);
     setShowCorrectMove(false);
+    setStudyReportOpen(false);
+    setStudyReport(null);
+    setStudyReportLoading(false);
+    setStudyReportError(null);
+    setStudyChatMessages([]);
+    setStudyChatLoading(false);
+    setStudyChatError(null);
+    setStudyMomentPreview(null);
     setSessionStats({ turnsAnalyzed: 0, blunderCount: 0, totalEquityLoss: 0 });
     countedTurnsRef.current.clear();
   }, []);
@@ -984,6 +1013,81 @@ export const App: React.FC = () => {
     setPreviewMode('live');
   };
 
+  const handleGenerateStudyReport = async (overrides?: {
+    model?: GeminiModelId;
+    player?: Player;
+  }) => {
+    if (!game) return;
+    const modelToUse = overrides?.model ?? studyModel;
+    const playerToUse = overrides?.player ?? studyPlayer;
+    setStudyReportLoading(true);
+    setStudyReportError(null);
+    setStudyChatMessages([]);
+    setStudyChatError(null);
+    try {
+      const result = await generateStudyReport(game.id, {
+        player: playerToUse,
+        model: modelToUse,
+        blunderThreshold,
+      });
+      setStudyReport(result);
+    } catch (err) {
+      setStudyReportError(
+        err instanceof Error ? err.message : 'Failed to generate Post-Match Study Report',
+      );
+    } finally {
+      setStudyReportLoading(false);
+    }
+  };
+
+  const handleOpenStudyReport = () => {
+    if (!game) return;
+    setStudyReportOpen(true);
+    const cacheValid =
+      studyReport &&
+      studyReport.gameId === game.id &&
+      studyReport.analyzedPlayer === studyPlayer &&
+      (studyReport.model === studyModel || studyReport.provider !== 'gemini');
+    if (!cacheValid && !studyReportLoading) {
+      void handleGenerateStudyReport();
+    }
+  };
+
+  const handleInspectStudyMoment = (
+    moment: KeyMoment,
+    view: 'original' | 'played' | 'best',
+  ) => {
+    setStudyMomentPreview({ moment, view });
+    setStudyReportOpen(false);
+  };
+
+  const handleAskStudyFollowUp = async (question: string) => {
+    if (!game || !studyReport?.interactionId) return;
+    setStudyChatMessages((prev) => [...prev, { role: 'user', text: question }]);
+    setStudyChatLoading(true);
+    setStudyChatError(null);
+    try {
+      const resp = await askStudyReportFollowUp(game.id, {
+        interactionId: studyReport.interactionId,
+        question,
+        model: studyModel,
+      });
+      setStudyReport((prev) =>
+        prev ? { ...prev, interactionId: resp.interactionId } : prev,
+      );
+      setStudyChatMessages((prev) => [
+        ...prev,
+        { role: 'coach', text: resp.answer, model: resp.model },
+      ]);
+    } catch (err) {
+      setStudyChatError(
+        err instanceof Error ? err.message : 'Failed to get coach response',
+      );
+    } finally {
+      setStudyChatLoading(false);
+    }
+  };
+
   const handleSelectPoint = async (point: number) => {
     if (!game || loading || isCpuTurn || game.status !== 'WAITING_FOR_MOVE') {
       return;
@@ -1124,6 +1228,19 @@ export const App: React.FC = () => {
     previewBoard = suggestion.bestMove.resultingBoard;
     previewLabel = `Suggested Move (${suggestion.bestMove.notation})`;
   }
+  if (studyMomentPreview) {
+    const { moment, view } = studyMomentPreview;
+    if (view === 'original') {
+      previewBoard = moment.originalBoard;
+      previewLabel = `Study Moment · G${moment.gameNumber} T${moment.turnNumber} Before (${moment.dice.join('-')})`;
+    } else if (view === 'played') {
+      previewBoard = moment.playedBoard;
+      previewLabel = `Study Moment · G${moment.gameNumber} T${moment.turnNumber} Played (${moment.playedNotation})`;
+    } else {
+      previewBoard = moment.bestBoard;
+      previewLabel = `Study Moment · G${moment.gameNumber} T${moment.turnNumber} Best (${moment.bestNotation})`;
+    }
+  }
 
   return (
     <div className={`app ${analysisEnabled ? 'app-with-analysis' : ''}`}>
@@ -1169,6 +1286,7 @@ export const App: React.FC = () => {
             matchStarted={game?.matchStarted ?? false}
             onChangeMatchLength={handleChangeMatchLength}
             onExportMat={game ? () => void handleExportMat() : undefined}
+            onOpenStudyReport={game ? handleOpenStudyReport : undefined}
             disabled={loading}
           />
         </div>
@@ -1210,6 +1328,8 @@ export const App: React.FC = () => {
               setResignRejection(null);
               setResignModalOpen(true);
             }}
+            onOpenStudyReport={handleOpenStudyReport}
+            canStudyReport={game.matchStarted}
           />
           <div className={`game-main ${analysisEnabled ? 'game-main-with-analysis' : ''}`}>
             <Board
@@ -1231,7 +1351,10 @@ export const App: React.FC = () => {
               loading={loading}
               previewBoard={previewBoard}
               previewLabel={previewLabel}
-              onExitPreview={() => setPreviewMode('live')}
+              onExitPreview={() => {
+                setPreviewMode('live');
+                setStudyMomentPreview(null);
+              }}
               mistakePrompt={
                 analysisEnabled && pendingRedoDecision && analysis && analysis.isMistake
                   ? {
@@ -1325,6 +1448,7 @@ export const App: React.FC = () => {
                     : undefined
                 }
                 onExportMat={() => void handleExportMat()}
+                onOpenStudyReport={handleOpenStudyReport}
               />
             ) : null}
           </div>
@@ -1353,6 +1477,26 @@ export const App: React.FC = () => {
             setResignRejection(null);
           }}
           onConfirmResign={(points) => void handleResign(points)}
+        />
+      ) : null}
+      {game ? (
+        <MatchStudyReportModal
+          open={studyReportOpen}
+          game={game}
+          report={studyReport}
+          loading={studyReportLoading}
+          error={studyReportError}
+          selectedModel={studyModel}
+          selectedPlayer={studyPlayer}
+          onChangeModel={setStudyModel}
+          onChangePlayer={setStudyPlayer}
+          onGenerate={(overrides) => void handleGenerateStudyReport(overrides)}
+          onClose={() => setStudyReportOpen(false)}
+          onInspectMoment={handleInspectStudyMoment}
+          onAskFollowUp={(q) => void handleAskStudyFollowUp(q)}
+          chatMessages={studyChatMessages}
+          chatLoading={studyChatLoading}
+          chatError={studyChatError}
         />
       ) : null}
     </div>

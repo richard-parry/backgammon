@@ -6,11 +6,16 @@ import {
   ExplanationResult,
   GameSettingsRequest,
   GameState,
+  GeminiStatusResponse,
+  MatchStudyReportResponse,
   MoveAnalysisResponse,
   MoveBatchRequest,
   MoveRequest,
   MoveSuggestionResponse,
   ResignRequest,
+  StudyFollowUpRequest,
+  StudyFollowUpResponse,
+  StudyReportRequest,
 } from '../types/game';
 
 const API_ORIGIN =
@@ -512,13 +517,14 @@ export async function exportMatchMat(
 async function analysisFetchJson<T>(
   url: string,
   init: RequestInit,
-  action: string,
-  gameId: string,
+  _action: string,
+  _gameId: string,
+  timeoutMs = 30000,
 ): Promise<T> {
   const method = (init.method ?? 'POST').toUpperCase();
   const start = performance.now();
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
     const durationMs = Math.round(performance.now() - start);
@@ -601,5 +607,51 @@ export async function suggestDoubleResponse(id: string): Promise<DoubleSuggestio
     },
     'suggestDoubleResponse',
     id,
+  );
+}
+
+export async function getGeminiStatus(): Promise<GeminiStatusResponse> {
+  return analysisFetchJson<GeminiStatusResponse>(
+    `${API_BASE}/gemini/status`,
+    {
+      method: 'GET',
+    },
+    'getGeminiStatus',
+    'global',
+    10000,
+  );
+}
+
+export async function generateStudyReport(
+  id: string,
+  request?: StudyReportRequest,
+): Promise<MatchStudyReportResponse> {
+  return analysisFetchJson<MatchStudyReportResponse>(
+    `${API_BASE}/${id}/study-report`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request ?? {}),
+    },
+    'generateStudyReport',
+    id,
+    110000,
+  );
+}
+
+export async function askStudyReportFollowUp(
+  id: string,
+  request: StudyFollowUpRequest,
+): Promise<StudyFollowUpResponse> {
+  return analysisFetchJson<StudyFollowUpResponse>(
+    `${API_BASE}/${id}/study-report/ask`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+    'askStudyReportFollowUp',
+    id,
+    90000,
   );
 }

@@ -1,3 +1,9 @@
+param(
+    [Alias("Profile", "p")]
+    [ValidateNotNullOrEmpty()]
+    [string]$SpringProfile = "local"
+)
+
 $ErrorActionPreference = "Stop"
 
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -28,9 +34,9 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     }
 }
 
-Write-Host "Starting Backgammon backend (http://localhost:8080)..." -ForegroundColor Green
+Write-Host "Starting Backgammon backend (http://localhost:8080, profile: $SpringProfile)..." -ForegroundColor Green
 $backendProc = Start-Process -FilePath "cmd.exe" `
-    -ArgumentList "/c", "mvn spring-boot:run" `
+    -ArgumentList "/c", "mvn spring-boot:run `"-Dspring-boot.run.profiles=$SpringProfile`"" `
     -WorkingDirectory $BackendDir `
     -PassThru `
     -NoNewWindow
@@ -44,7 +50,7 @@ $frontendProc = Start-Process -FilePath "cmd.exe" `
 
 Write-Host ""
 Write-Host "Both services are starting:" -ForegroundColor Yellow
-Write-Host "  Backend:  http://localhost:8080"
+Write-Host "  Backend:  http://localhost:8080 (profile: $SpringProfile)"
 Write-Host "  Frontend: http://localhost:5173"
 Write-Host "Press Ctrl+C to stop both services." -ForegroundColor Yellow
 Write-Host ""

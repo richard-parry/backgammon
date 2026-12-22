@@ -9,6 +9,8 @@ interface ControlsProps {
   onNewGame: () => void;
   onNextGame: () => void;
   onOpenResign: () => void;
+  onOpenStudyReport?: () => void;
+  canStudyReport?: boolean;
 }
 
 export const Controls: React.FC<ControlsProps> = ({
@@ -19,6 +21,8 @@ export const Controls: React.FC<ControlsProps> = ({
   onNewGame,
   onNextGame,
   onOpenResign,
+  onOpenStudyReport,
+  canStudyReport = true,
 }) => {
   const isOnePlayer = game.gameMode === 'ONE_PLAYER';
 
@@ -106,6 +110,19 @@ export const Controls: React.FC<ControlsProps> = ({
             disabled={loading}
           >
             Next Game
+          </button>
+        ) : null}
+        {onOpenStudyReport ? (
+          <button
+            type="button"
+            className={`btn ${
+              game.status === 'FINISHED' || game.status === 'GAME_OVER' ? 'btn-primary' : ''
+            }`}
+            onClick={onOpenStudyReport}
+            disabled={loading || !canStudyReport}
+            title="Generate a Post-Match Study Report powered by GNU Backgammon & Gemini"
+          >
+            Study Report
           </button>
         ) : null}
         <button

@@ -73,6 +73,7 @@ public class BackgammonEngine {
     private BoardSnapshot turnStartBoard;
     private List<Integer> turnStartDice = List.of();
     private final List<MoveOption> playedMovesInTurn = new ArrayList<>();
+    private final List<CompletedTurn> completedTurns = new ArrayList<>();
     private CompletedTurn lastCompletedTurn;
     private CompletedTurn lastHumanTurn;
     private PreConfirmSnapshot redoSnapshot;
@@ -113,6 +114,7 @@ public class BackgammonEngine {
         turnNumber = 0;
         lastCompletedTurn = null;
         lastHumanTurn = null;
+        completedTurns.clear();
         redoSnapshot = null;
         matchStartedAt = Instant.now();
         matchGames.clear();
@@ -292,6 +294,10 @@ public class BackgammonEngine {
 
     public CompletedTurn getLastHumanTurn() {
         return lastHumanTurn;
+    }
+
+    public List<CompletedTurn> getCompletedTurns() {
+        return List.copyOf(completedTurns);
     }
 
     public boolean canCurrentPlayerDouble() {
@@ -477,6 +483,7 @@ public class BackgammonEngine {
         Player finishedPlayer = currentTurn;
         boolean isCpuMove = gameMode == GameMode.ONE_PLAYER && finishedPlayer == Player.BLACK;
         int preConfirmEventCount = currentGameEvents().size();
+        int preConfirmCompletedTurnCount = completedTurns.size();
 
         CompletedTurn recorded = recordCompletedTurn();
         if (recorded != null && recorded.dice().size() >= 2) {
@@ -499,7 +506,8 @@ public class BackgammonEngine {
                     prevCubeOwner,
                     prevCrawfordGame,
                     prevCrawfordUsed,
-                    preConfirmEventCount
+                    preConfirmEventCount,
+                    preConfirmCompletedTurnCount
             );
         } else {
             redoSnapshot = null;
@@ -569,6 +577,19 @@ public class BackgammonEngine {
         while (events.size() > snap.preConfirmEventCount()) {
             events.remove(events.size() - 1);
         }
+        while (completedTurns.size() > snap.preConfirmCompletedTurnCount()) {
+            completedTurns.remove(completedTurns.size() - 1);
+        }
+        lastCompletedTurn = completedTurns.isEmpty() ? null : completedTurns.get(completedTurns.size() - 1);
+        lastHumanTurn = null;
+        for (int i = completedTurns.size() - 1; i >= 0; i--) {
+            CompletedTurn ct = completedTurns.get(i);
+            boolean isCpuTurn = gameMode == GameMode.ONE_PLAYER && ct.player() == Player.BLACK;
+            if (!isCpuTurn) {
+                lastHumanTurn = ct;
+                break;
+            }
+        }
 
         undoStack.clear();
         playedMovesInTurn.clear();
@@ -614,6 +635,7 @@ public class BackgammonEngine {
                     List.copyOf(playedMovesInTurn),
                     endBoard
             );
+            completedTurns.add(completed);
             lastCompletedTurn = completed;
             boolean isCpuMove = gameMode == GameMode.ONE_PLAYER && currentTurn == Player.BLACK;
             if (!isCpuMove) {
@@ -1334,7 +1356,8 @@ public class BackgammonEngine {
             Player cubeOwner,
             boolean crawfordGame,
             boolean crawfordUsed,
-            int preConfirmEventCount
+            int preConfirmEventCount,
+            int preConfirmCompletedTurnCount
     ) {
     }
 

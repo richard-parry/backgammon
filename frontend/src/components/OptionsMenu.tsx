@@ -30,6 +30,7 @@ interface OptionsMenuProps {
   matchStarted: boolean;
   onChangeMatchLength: (length: MatchLength) => void;
   onExportMat?: () => void;
+  onOpenStudyReport?: () => void;
   disabled?: boolean;
 }
 
@@ -51,6 +52,7 @@ export const OptionsMenu: React.FC<OptionsMenuProps> = ({
   matchStarted,
   onChangeMatchLength,
   onExportMat,
+  onOpenStudyReport,
   disabled = false,
 }) => {
   const [open, setOpen] = useState(false);
@@ -292,24 +294,39 @@ export const OptionsMenu: React.FC<OptionsMenuProps> = ({
             </div>
           ) : null}
 
-          {onExportMat ? (
+          {onExportMat || onOpenStudyReport ? (
             <>
               <div className="options-divider" />
               <div className="option-block">
-                <span className="option-title">Match Export</span>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    onExportMat();
-                    setOpen(false);
-                  }}
-                  disabled={disabled}
-                >
-                  Export Jellyfish .mat
-                </button>
+                <span className="option-title">Match Export &amp; Study</span>
+                {onOpenStudyReport ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      onOpenStudyReport();
+                      setOpen(false);
+                    }}
+                    disabled={disabled}
+                  >
+                    Post-Match Study Report
+                  </button>
+                ) : null}
+                {onExportMat ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      onExportMat();
+                      setOpen(false);
+                    }}
+                    disabled={disabled}
+                  >
+                    Export Jellyfish .mat
+                  </button>
+                ) : null}
                 <span className="option-description">
-                  Download match analysis file in Jellyfish .mat format.
+                  Generate a Gemini AI study report or download the Jellyfish .mat transcript.
                 </span>
               </div>
             </>
