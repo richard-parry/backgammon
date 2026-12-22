@@ -1,20 +1,25 @@
 package com.backgammon.controller;
 
 import com.backgammon.logging.MatchLogger;
+import com.backgammon.security.TestJwtHelper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +27,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "backgammon.games-log-dir=target/test-games")
 class GameControllerTest {
+
+    private static final String TEST_TOKEN = TestJwtHelper.validToken("test-user-id", "testuser");
 
     @Autowired
     private MockMvc mockMvc;
@@ -32,9 +39,61 @@ class GameControllerTest {
     @Autowired
     private MatchLogger matchLogger;
 
+    private static MockHttpServletRequestBuilder withAuth(MockHttpServletRequestBuilder requestBuilder) {
+        return requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + TEST_TOKEN);
+    }
+
+    @Test
+    void unauthenticatedRequestsAreRejectedWithUnauthorized() throws Exception {
+        mockMvc.perform(post("/api/games"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+
+        mockMvc.perform(get("/api/games/abc"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+
+        mockMvc.perform(get("/api/games/gemini/status"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+
+        mockMvc.perform(post("/api/client-logs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"test\",\"errorMessage\":\"boom\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+    }
+
+    @Test
+    void malformedTamperedAndExpiredTokensAreRejectedWithUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/games/gemini/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+
+        mockMvc.perform(get("/api/games/gemini/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + TestJwtHelper.wronglySignedToken("u1", "alice")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+
+        mockMvc.perform(get("/api/games/gemini/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + TestJwtHelper.expiredToken("u1", "alice")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required."));
+    }
+
+    @Test
+    void corsPreflightOptionsRequestIsPermitted() throws Exception {
+        mockMvc.perform(options("/api/games")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization,Content-Type"))
+                .andExpect(status().isOk());
+    }
+
     @Test
     void createRollAndMoveLifecycle() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_ROLL"))
                 .andExpect(jsonPath("$.currentTurn").value("WHITE"))
@@ -43,11 +102,11 @@ class GameControllerTest {
         String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .get("id").asText();
 
-        mockMvc.perform(get("/api/games/{id}", gameId))
+        mockMvc.perform(withAuth(get("/api/games/{id}", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(gameId));
 
-        MvcResult rolled = mockMvc.perform(post("/api/games/{id}/roll", gameId))
+        MvcResult rolled = mockMvc.perform(withAuth(post("/api/games/{id}/roll", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_MOVE"))
                 .andReturn();
@@ -63,19 +122,19 @@ class GameControllerTest {
                 )
         );
 
-        mockMvc.perform(post("/api/games/{id}/move", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/move", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(moveBody))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/api/games/{id}/reset", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/reset", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_ROLL"));
     }
 
     @Test
     void unknownGameReturnsNotFound() throws Exception {
-        mockMvc.perform(get("/api/games/does-not-exist"))
+        mockMvc.perform(withAuth(get("/api/games/does-not-exist")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").exists());
     }
@@ -85,7 +144,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "ONE_PLAYER", "cpuLevel", "ADVANCED")
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -100,12 +159,12 @@ class GameControllerTest {
         completeWhiteTurn(gameId);
 
         // Human cannot roll on CPU's turn
-        mockMvc.perform(post("/api/games/{id}/roll", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/roll", gameId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("It is the CPU's turn."));
 
         // Execute full CPU turn
-        MvcResult afterCpu = mockMvc.perform(post("/api/games/{id}/cpu-turn", gameId))
+        MvcResult afterCpu = mockMvc.perform(withAuth(post("/api/games/{id}/cpu-turn", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentTurn").value("WHITE"))
                 .andReturn();
@@ -121,7 +180,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "ONE_PLAYER", "cpuLevel", "EXPERT")
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -136,7 +195,7 @@ class GameControllerTest {
         String currentTurn = "BLACK";
         String status = "WAITING_FOR_ROLL";
         while ("BLACK".equals(currentTurn) && !"FINISHED".equals(status) && steps < 10) {
-            MvcResult stepResult = mockMvc.perform(post("/api/games/{id}/cpu-step", gameId))
+            MvcResult stepResult = mockMvc.perform(withAuth(post("/api/games/{id}/cpu-step", gameId)))
                     .andExpect(status().isOk())
                     .andReturn();
             JsonNode stepJson = objectMapper.readTree(stepResult.getResponse().getContentAsString());
@@ -151,7 +210,7 @@ class GameControllerTest {
 
     @Test
     void updateSettingsSwitchesModeAndCpuLevel() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.gameMode").value("TWO_PLAYER"))
                 .andReturn();
@@ -162,7 +221,7 @@ class GameControllerTest {
         String updateBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "ONE_PLAYER", "cpuLevel", "BEGINNER")
         );
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/games/{id}/settings", gameId)
+        mockMvc.perform(withAuth(put("/api/games/{id}/settings", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updateBody))
                 .andExpect(status().isOk())
@@ -175,7 +234,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 5)
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -188,14 +247,14 @@ class GameControllerTest {
                 .get("id").asText();
 
         // Doubling before the very first roll is forbidden
-        mockMvc.perform(post("/api/games/{id}/double", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/double", gameId)))
                 .andExpect(status().isBadRequest());
 
         // Before opening roll, matchLength can be changed
         String preStartBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 7)
         );
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/games/{id}/settings", gameId)
+        mockMvc.perform(withAuth(put("/api/games/{id}/settings", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(preStartBody))
                 .andExpect(status().isOk())
@@ -208,19 +267,19 @@ class GameControllerTest {
         String midMatchBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 3)
         );
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/games/{id}/settings", gameId)
+        mockMvc.perform(withAuth(put("/api/games/{id}/settings", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(midMatchBody))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Match length cannot be changed after a match has started."));
 
         // Offer double (Black) and accept (White)
-        mockMvc.perform(post("/api/games/{id}/double", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/double", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_DOUBLE_RESPONSE"))
                 .andExpect(jsonPath("$.doubleOfferedBy").value("BLACK"));
 
-        mockMvc.perform(post("/api/games/{id}/double/respond", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/double/respond", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"accept\": true}"))
                 .andExpect(status().isOk())
@@ -230,7 +289,7 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.canDouble").value(false));
 
         // Decline test on fresh 5-pt match after opening turn
-        MvcResult freshCreated = mockMvc.perform(post("/api/games")
+        MvcResult freshCreated = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -240,10 +299,10 @@ class GameControllerTest {
 
         completeWhiteTurn(freshId);
 
-        mockMvc.perform(post("/api/games/{id}/double", freshId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/double", freshId)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/api/games/{id}/double/respond", freshId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/double/respond", freshId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"accept\": false}"))
                 .andExpect(status().isOk())
@@ -251,7 +310,7 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.blackScore").value(1))
                 .andExpect(jsonPath("$.gameWinner").value("BLACK"));
 
-        mockMvc.perform(post("/api/games/{id}/next-game", freshId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/next-game", freshId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_ROLL"))
                 .andExpect(jsonPath("$.gameNumber").value(2))
@@ -264,7 +323,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "ONE_PLAYER", "cpuLevel", "EXPERT", "matchLength", 5)
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -276,33 +335,33 @@ class GameControllerTest {
 
         // Advance past opening roll: White turn -> CPU turn -> back to White (now canDouble is true)
         completeWhiteTurn(gameId);
-        mockMvc.perform(post("/api/games/{id}/cpu-turn", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/cpu-turn", gameId)))
                 .andExpect(status().isOk());
 
         JsonNode stateAfterCpu = objectMapper.readTree(
-                mockMvc.perform(get("/api/games/{id}", gameId))
+                mockMvc.perform(withAuth(get("/api/games/{id}", gameId)))
                         .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString()
         );
         // If CPU already offered a double, respond Accept first; otherwise White offers double directly
         if ("WAITING_FOR_DOUBLE_RESPONSE".equals(stateAfterCpu.get("status").asText())) {
-            mockMvc.perform(post("/api/games/{id}/double/respond", gameId)
+            mockMvc.perform(withAuth(post("/api/games/{id}/double/respond", gameId))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"accept\": true}"))
                     .andExpect(status().isOk());
         } else {
-            mockMvc.perform(post("/api/games/{id}/double", gameId))
+            mockMvc.perform(withAuth(post("/api/games/{id}/double", gameId)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("WAITING_FOR_DOUBLE_RESPONSE"));
 
             // Human cannot respond when CPU must respond
-            mockMvc.perform(post("/api/games/{id}/double/respond", gameId)
+            mockMvc.perform(withAuth(post("/api/games/{id}/double/respond", gameId))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"accept\": true}"))
                     .andExpect(status().isBadRequest());
 
             // CPU responds via cpu-step
-            mockMvc.perform(post("/api/games/{id}/cpu-step", gameId))
+            mockMvc.perform(withAuth(post("/api/games/{id}/cpu-step", gameId)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("WAITING_FOR_ROLL"))
                     .andExpect(jsonPath("$.cubeValue").value(2))
@@ -313,13 +372,13 @@ class GameControllerTest {
 
     @Test
     void undoAndConfirmEndpointsWorkForHumanTurn() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andReturn();
         String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .get("id").asText();
 
-        MvcResult rolled = mockMvc.perform(post("/api/games/{id}/roll", gameId))
+        MvcResult rolled = mockMvc.perform(withAuth(post("/api/games/{id}/roll", gameId)))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode state = objectMapper.readTree(rolled.getResponse().getContentAsString());
@@ -329,13 +388,13 @@ class GameControllerTest {
                 java.util.Map.of("fromPoint", move.get("fromPoint").asInt(), "toPoint", move.get("toPoint").asInt())
         );
 
-        mockMvc.perform(post("/api/games/{id}/move", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/move", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(moveBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.canUndo").value(true));
 
-        MvcResult afterUndo = mockMvc.perform(post("/api/games/{id}/undo", gameId))
+        MvcResult afterUndo = mockMvc.perform(withAuth(post("/api/games/{id}/undo", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_MOVE"))
                 .andExpect(jsonPath("$.canUndo").value(false))
@@ -350,7 +409,7 @@ class GameControllerTest {
                     java.util.Map.of("fromPoint", nextMove.get("fromPoint").asInt(), "toPoint", nextMove.get("toPoint").asInt())
             );
             cur = objectMapper.readTree(
-                    mockMvc.perform(post("/api/games/{id}/move", gameId)
+                    mockMvc.perform(withAuth(post("/api/games/{id}/move", gameId))
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content(nextBody))
                             .andExpect(status().isOk())
@@ -358,7 +417,7 @@ class GameControllerTest {
             );
             guard++;
         }
-        mockMvc.perform(post("/api/games/{id}/confirm", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/confirm", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentTurn").value("BLACK"))
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_ROLL"));
@@ -366,14 +425,14 @@ class GameControllerTest {
 
     @Test
     void clientLogsEndpointWritesToMatchLogAndFilterLogsHttpLifecycle() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andReturn();
         String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .get("id").asText();
 
         // Trigger a normal GET so ApiRequestLoggingFilter records HTTP_IN/HTTP_OUT into the match log
-        mockMvc.perform(get("/api/games/{id}", gameId))
+        mockMvc.perform(withAuth(get("/api/games/{id}", gameId)))
                 .andExpect(status().isOk());
 
         String clientErrorBody = objectMapper.writeValueAsString(
@@ -389,7 +448,7 @@ class GameControllerTest {
                 )
         );
 
-        mockMvc.perform(post("/api/client-logs")
+        mockMvc.perform(withAuth(post("/api/client-logs"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(clientErrorBody))
                 .andExpect(status().isNoContent());
@@ -404,19 +463,19 @@ class GameControllerTest {
 
     @Test
     void analyzeAndExplainEndpointsWorkAfterConfirmedHumanTurnAndLogAnalysis() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andReturn();
         String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .get("id").asText();
 
         // No analysis available before first completed turn
-        mockMvc.perform(get("/api/games/{id}/analysis/latest", gameId))
+        mockMvc.perform(withAuth(get("/api/games/{id}/analysis/latest", gameId)))
                 .andExpect(status().isNoContent());
 
         completeWhiteTurn(gameId);
 
-        MvcResult analyzed = mockMvc.perform(post("/api/games/{id}/analyze", gameId)
+        MvcResult analyzed = mockMvc.perform(withAuth(post("/api/games/{id}/analyze", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"blunderThreshold\": 0.08, \"plies\": 0, \"includeExplanation\": true}"))
                 .andExpect(status().isOk())
@@ -434,12 +493,12 @@ class GameControllerTest {
         assertThat(analysisJson.get("topMoves").size()).isGreaterThanOrEqualTo(1);
 
         // Latest analysis endpoint now returns 200 OK
-        mockMvc.perform(get("/api/games/{id}/analysis/latest", gameId))
+        mockMvc.perform(withAuth(get("/api/games/{id}/analysis/latest", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.gameId").value(gameId));
 
         // Explain endpoint returns structured coaching explanation
-        mockMvc.perform(post("/api/games/{id}/explain", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/explain", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk())
@@ -451,7 +510,7 @@ class GameControllerTest {
         assertThat(logContent).contains("[ANALYSIS]");
 
         // Redo last confirmed human turn restores White's turn and logs [REDO_TURN]
-        mockMvc.perform(post("/api/games/{id}/redo-turn", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/redo-turn", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentTurn").value("WHITE"))
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_MOVE"))
@@ -466,7 +525,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 5)
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -479,7 +538,7 @@ class GameControllerTest {
         completeWhiteTurn(gameId);
 
         // Black resigns for 1 point -> White wins Game 1 (1-0)
-        mockMvc.perform(post("/api/games/{id}/resign", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/resign", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"points\": 1}"))
                 .andExpect(status().isOk())
@@ -488,7 +547,7 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.whiteScore").value(1));
 
         // Export Jellyfish .mat file
-        MvcResult exported = mockMvc.perform(get("/api/games/{id}/export/mat", gameId))
+        MvcResult exported = mockMvc.perform(withAuth(get("/api/games/{id}/export/mat", gameId)))
                 .andExpect(status().isOk())
                 .andReturn();
         String disposition = exported.getResponse().getHeader("Content-Disposition");
@@ -504,7 +563,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "ONE_PLAYER", "cpuLevel", "EXPERT", "matchLength", 7)
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -513,7 +572,7 @@ class GameControllerTest {
                 .get("id").asText();
 
         // Opening board: Black has >10% gammon chance in a 7-point match -> CPU rejects 1-pt resign
-        MvcResult rejected = mockMvc.perform(post("/api/games/{id}/resign", gameId)
+        MvcResult rejected = mockMvc.perform(withAuth(post("/api/games/{id}/resign", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"points\": 1}"))
                 .andExpect(status().isOk())
@@ -528,7 +587,7 @@ class GameControllerTest {
         assertThat(java.nio.file.Files.readString(logPath)).contains("[RESIGN_REJECTED]");
 
         // Offering the full match (7 pts) is always accepted
-        mockMvc.perform(post("/api/games/{id}/resign", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/resign", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"points\": 7}"))
                 .andExpect(status().isOk())
@@ -539,24 +598,24 @@ class GameControllerTest {
 
     @Test
     void suggestEndpointReturnsRecommendationBeforePlayerMoves() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andReturn();
         String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .get("id").asText();
 
         // Before rolling dice, suggest returns 400
-        mockMvc.perform(post("/api/games/{id}/suggest", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/suggest", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"plies\": 0}"))
                 .andExpect(status().isBadRequest());
 
         // After rolling dice, suggest returns the top recommendation and reasons
-        mockMvc.perform(post("/api/games/{id}/roll", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/roll", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_MOVE"));
 
-        mockMvc.perform(post("/api/games/{id}/suggest", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/suggest", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"plies\": 0}"))
                 .andExpect(status().isOk())
@@ -573,7 +632,7 @@ class GameControllerTest {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 5)
         );
-        MvcResult created = mockMvc.perform(post("/api/games")
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody))
                 .andExpect(status().isCreated())
@@ -582,17 +641,17 @@ class GameControllerTest {
                 .get("id").asText();
 
         // No double pending -> 400
-        mockMvc.perform(post("/api/games/{id}/suggest-double", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/suggest-double", gameId)))
                 .andExpect(status().isBadRequest());
 
         completeWhiteTurn(gameId);
 
         // Black offers a double -> White must respond
-        mockMvc.perform(post("/api/games/{id}/double", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/double", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING_FOR_DOUBLE_RESPONSE"));
 
-        mockMvc.perform(post("/api/games/{id}/suggest-double", gameId))
+        mockMvc.perform(withAuth(post("/api/games/{id}/suggest-double", gameId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.responder").value("WHITE"))
                 .andExpect(jsonPath("$.offeredBy").value("BLACK"))
@@ -608,27 +667,27 @@ class GameControllerTest {
 
     @Test
     void studyReportAndGeminiStatusEndpointsWorkEndToEnd() throws Exception {
-        mockMvc.perform(get("/api/games/gemini/status"))
+        mockMvc.perform(withAuth(get("/api/games/gemini/status")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.defaultModel").value("gemini-4-hydrogen"))
                 .andExpect(jsonPath("$.availableModels").isArray())
                 .andExpect(jsonPath("$.availableModels[0]").value("gemini-4-hydrogen"));
 
-        MvcResult created = mockMvc.perform(post("/api/games"))
+        MvcResult created = mockMvc.perform(withAuth(post("/api/games")))
                 .andExpect(status().isCreated())
                 .andReturn();
         String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .get("id").asText();
 
         // Before any completed turns, study-report returns 400
-        mockMvc.perform(post("/api/games/{id}/study-report", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/study-report", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest());
 
         completeWhiteTurn(gameId);
 
-        mockMvc.perform(post("/api/games/{id}/study-report", gameId)
+        mockMvc.perform(withAuth(post("/api/games/{id}/study-report", gameId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"player\":\"WHITE\",\"model\":\"gemini-4-hydrogen\"}"))
                 .andExpect(status().isOk())
@@ -644,7 +703,7 @@ class GameControllerTest {
     }
 
     private void completeWhiteTurn(String gameId) throws Exception {
-        MvcResult rolled = mockMvc.perform(post("/api/games/{id}/roll", gameId))
+        MvcResult rolled = mockMvc.perform(withAuth(post("/api/games/{id}/roll", gameId)))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode state = objectMapper.readTree(rolled.getResponse().getContentAsString());
@@ -660,7 +719,7 @@ class GameControllerTest {
                             "toPoint", move.get("toPoint").asInt()
                     )
             );
-            MvcResult moved = mockMvc.perform(post("/api/games/{id}/move", gameId)
+            MvcResult moved = mockMvc.perform(withAuth(post("/api/games/{id}/move", gameId))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(moveBody))
                     .andExpect(status().isOk())
@@ -669,7 +728,7 @@ class GameControllerTest {
             guard++;
         }
         if ("WAITING_FOR_CONFIRM".equals(state.get("status").asText())) {
-            MvcResult confirmed = mockMvc.perform(post("/api/games/{id}/confirm", gameId))
+            MvcResult confirmed = mockMvc.perform(withAuth(post("/api/games/{id}/confirm", gameId)))
                     .andExpect(status().isOk())
                     .andReturn();
             state = objectMapper.readTree(confirmed.getResponse().getContentAsString());

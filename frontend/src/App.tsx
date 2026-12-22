@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  clearStoredAuthToken,
+  fetchCurrentUser,
+  getStoredAuthToken,
+  logoutUser,
+  setUnauthorizedHandler,
+} from './api/authApi';
+import {
   ApiError,
   analyzeLastTurn,
   askStudyReportFollowUp,
@@ -25,12 +32,14 @@ import {
   updateGameSettings,
 } from './api/gameApi';
 import { AnalysisPanel, AnalysisSessionStats } from './components/AnalysisPanel';
+import { AuthScreen } from './components/AuthScreen';
 import { Board } from './components/Board';
 import { Controls } from './components/Controls';
 import { MatchStudyReportModal } from './components/MatchStudyReportModal';
 import { NewMatchModal } from './components/NewMatchModal';
 import { OptionsMenu } from './components/OptionsMenu';
 import { ResignModal } from './components/ResignModal';
+import { AuthResponse, AuthUser } from './types/auth';
 import {
   BEAR_OFF_POINT,
   BOARD_THEMES,
@@ -167,6 +176,9 @@ function playMoveSound(
 }
 
 export const App: React.FC = () => {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
   const [selectedFrom, setSelectedFrom] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -651,14 +663,93 @@ export const App: React.FC = () => {
     [resetAnalysisState],
   );
 
+  // Validate existing auth session on startup
+  useEffect(() => {
+    let active = true;
+    const token = getStoredAuthToken();
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
+
+    fetchCurrentUser(token)
+      .then((user) => {
+        if (!active) return;
+        setAuthUser(user);
+        setAuthNotice(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        clearStoredAuthToken();
+        setAuthUser(null);
+        setAuthNotice(
+          err instanceof Error && !/authentication required/i.test(err.message)
+            ? `Unable to verify previous session: ${err.message}`
+            : 'Your session expired. Please sign in again.',
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setAuthChecking(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Reset app session state if any backend call returns 401
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      didInitRef.current = false;
+      setAuthUser(null);
+      setGame(null);
+      setSelectedFrom(null);
+      setError(null);
+      setNewMatchModalOpen(false);
+      setResignModalOpen(false);
+      setResignRejection(null);
+      resetAnalysisState();
+      setAuthNotice('Your session expired. Please sign in again.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [resetAnalysisState]);
+
+  const handleAuthenticated = useCallback((auth: AuthResponse) => {
+    didInitRef.current = false;
+    setAuthNotice(null);
+    setError(null);
+    setAuthUser(auth.user);
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    const token = getStoredAuthToken();
+    await logoutUser(token);
+    didInitRef.current = false;
+    setAuthUser(null);
+    setGame(null);
+    setSelectedFrom(null);
+    setError(null);
+    setNewMatchModalOpen(false);
+    setResignModalOpen(false);
+    setResignRejection(null);
+    resetAnalysisState();
+    setAuthNotice(null);
+  }, [resetAnalysisState]);
+
   // Guard initial creation so React StrictMode doesn't create duplicate orphan match logs
   useEffect(() => {
+    if (!authUser) {
+      didInitRef.current = false;
+      return;
+    }
     if (didInitRef.current) {
       return;
     }
     didInitRef.current = true;
     void startNewGame();
-  }, [startNewGame]);
+  }, [authUser, startNewGame]);
 
   const isCpuTurn =
     game !== null &&
@@ -1242,6 +1333,18 @@ export const App: React.FC = () => {
     }
   }
 
+  if (authChecking) {
+    return (
+      <div className="auth-page">
+        <div className="loading-box">Checking authentication session...</div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthScreen notice={authNotice} onAuthenticated={handleAuthenticated} />;
+  }
+
   return (
     <div className={`app ${analysisEnabled ? 'app-with-analysis' : ''}`}>
       <header className="app-header">
@@ -1268,6 +1371,17 @@ export const App: React.FC = () => {
             </button>
           </div>
           {game ? <span className="game-id">Game ID: {game.id.slice(0, 8)}</span> : null}
+          <span className="user-badge" title={`Signed in as ${authUser.username}`}>
+            {authUser.username}
+          </span>
+          <button
+            type="button"
+            className="btn sign-out-btn"
+            onClick={() => void handleSignOut()}
+            disabled={loading}
+          >
+            Sign Out
+          </button>
           <OptionsMenu
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}

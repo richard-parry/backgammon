@@ -1,4 +1,8 @@
 import {
+  getStoredAuthToken,
+  notifyUnauthorized,
+} from './authApi';
+import {
   AnalyzeTurnRequest,
   CreateGameRequest,
   DoubleResponseRequest,
@@ -112,14 +116,28 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+function withAuthHeaders(headers?: HeadersInit): Headers {
+  const next = new Headers(headers);
+  const token = getStoredAuthToken();
+  if (token) {
+    next.set('Authorization', `Bearer ${token}`);
+  }
+  return next;
+}
+
 async function fetchGameRaw(id: string): Promise<GameState | null> {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
   try {
     const response = await fetch(`${API_BASE}/${id}`, {
       method: 'GET',
+      headers: withAuthHeaders(),
       signal: controller.signal,
     });
+    if (response.status === 401) {
+      notifyUnauthorized();
+      return null;
+    }
     if (!response.ok) {
       return null;
     }
@@ -132,12 +150,15 @@ async function fetchGameRaw(id: string): Promise<GameState | null> {
 }
 
 export async function reportClientError(payload: ClientErrorPayload): Promise<void> {
+  if (!getStoredAuthToken()) {
+    return;
+  }
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 4000);
   try {
     await fetch(CLIENT_LOGS_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
       keepalive: true,
       signal: controller.signal,
       body: JSON.stringify({
@@ -166,7 +187,11 @@ async function apiFetch(
   const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, {
+      ...init,
+      headers: withAuthHeaders(init.headers),
+      signal: controller.signal,
+    });
     const durationMs = Math.round(performance.now() - start);
 
     if (!response.ok) {
@@ -197,6 +222,11 @@ async function apiFetch(
         durationMs,
         rawBody: rawBody ? rawBody.slice(0, 1000) : undefined,
       });
+
+      if (response.status === 401) {
+        notifyUnauthorized();
+        throw apiErr;
+      }
 
       console.error('[Backgammon API Error]', {
         action: context.action,
@@ -490,7 +520,11 @@ export async function exportMatchMat(
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { method: 'GET', signal: controller.signal });
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: withAuthHeaders(),
+      signal: controller.signal,
+    });
     const durationMs = Math.round(performance.now() - start);
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
@@ -501,6 +535,9 @@ export async function exportMatchMat(
         }
       } catch {
         // ignore read error
+      }
+      if (response.status === 401) {
+        notifyUnauthorized();
       }
       throw new ApiError(message, { status: response.status, method: 'GET', url, durationMs });
     }
@@ -526,7 +563,11 @@ async function analysisFetchJson<T>(
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, {
+      ...init,
+      headers: withAuthHeaders(init.headers),
+      signal: controller.signal,
+    });
     const durationMs = Math.round(performance.now() - start);
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
@@ -542,6 +583,9 @@ async function analysisFetchJson<T>(
         }
       } catch {
         // ignore body read failures
+      }
+      if (response.status === 401) {
+        notifyUnauthorized();
       }
       throw new ApiError(message, { status: response.status, method, url, durationMs });
     }

@@ -42,6 +42,7 @@ while [ $# -gt 0 ]; do
 done
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AUTH_DIR="$ROOT_DIR/auth-service"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
 
@@ -63,11 +64,15 @@ fi
 cleanup() {
   echo ""
   echo "Stopping services..."
-  kill "${BACKEND_PID:-}" "${FRONTEND_PID:-}" 2>/dev/null || true
-  wait "${BACKEND_PID:-}" "${FRONTEND_PID:-}" 2>/dev/null || true
+  kill "${AUTH_PID:-}" "${BACKEND_PID:-}" "${FRONTEND_PID:-}" 2>/dev/null || true
+  wait "${AUTH_PID:-}" "${BACKEND_PID:-}" "${FRONTEND_PID:-}" 2>/dev/null || true
 }
 
 trap cleanup INT TERM EXIT
+
+echo "Starting Backgammon auth service (http://localhost:8081, profile: $PROFILE)..."
+(cd "$AUTH_DIR" && mvn spring-boot:run "-Dspring-boot.run.profiles=$PROFILE") &
+AUTH_PID=$!
 
 echo "Starting Backgammon backend (http://localhost:8080, profile: $PROFILE)..."
 (cd "$BACKEND_DIR" && mvn spring-boot:run "-Dspring-boot.run.profiles=$PROFILE") &
@@ -78,10 +83,11 @@ echo "Starting Backgammon frontend (http://localhost:5173)..."
 FRONTEND_PID=$!
 
 echo ""
-echo "Both services are starting:"
+echo "All services are starting:"
+echo "  Auth:     http://localhost:8081 (profile: $PROFILE)"
 echo "  Backend:  http://localhost:8080 (profile: $PROFILE)"
 echo "  Frontend: http://localhost:5173"
-echo "Press Ctrl+C to stop both services."
+echo "Press Ctrl+C to stop all services."
 echo ""
 
-wait -n "$BACKEND_PID" "$FRONTEND_PID"
+wait -n "$AUTH_PID" "$BACKEND_PID" "$FRONTEND_PID"
