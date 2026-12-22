@@ -32,6 +32,16 @@ class DiskPersistenceTest {
                 ps.setString(2, "PersistedUser");
                 ps.executeUpdate();
             }
+
+            // Concurrent external connection works while the first connection is still open (AUTO_SERVER=TRUE)
+            try (Connection concurrentConn = DriverManager.getConnection(jdbcUrl, "sa", "");
+                 PreparedStatement ps = concurrentConn.prepareStatement("SELECT username FROM user_accounts WHERE id = ?")) {
+                ps.setString(1, "u-1");
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getString(1)).isEqualTo("PersistedUser");
+                }
+            }
         }
 
         assertThat(Files.exists(dataDir.resolve("authdb.mv.db"))).isTrue();

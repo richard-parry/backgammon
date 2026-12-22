@@ -5,7 +5,7 @@ Simple Backgammon web application with a Spring Boot backend service and a React
 ## Project Structure
 
 - `auth-service/` — Spring Boot 3 (Java 21, Maven) user authentication API backed by an on-disk H2 database in `data/` (gitignored)
-- `backend/` — Spring Boot 3 (Java 21, Maven) REST API and Backgammon rules engine (requires a valid Bearer JWT from `auth-service` on all calls)
+- `backend/` — Spring Boot 3 (Java 21, Maven) REST API and Backgammon rules engine backed by an on-disk H2 database in `data/backgammondb.mv.db` (requires a valid Bearer JWT from `auth-service` on all calls)
 - `frontend/` — React + TypeScript + Vite web UI with sign-in and account creation flow
 - `start.ps1` / `start.sh` — Start auth service, backend, and frontend services together
 
@@ -73,6 +73,17 @@ The API runs on `http://localhost:8080`. All endpoints require an `Authorization
 - `GET /api/games/gemini/status` — Check whether the Gemini API key is configured and list available models
 - `POST /api/games/{id}/study-report` — Generate a Post-Match Study Report grounded on GNU Backgammon evaluations and the Jellyfish `.mat` transcript (uses Gemini 4 via the Interactions API when `GOOGLE_API_KEY` is set, with automatic local GNUbg fallback)
 - `POST /api/games/{id}/study-report/ask` — Ask stateful follow-up coaching questions about the generated study report (`previousInteractionId`)
+- `GET /api/matches` — List the logged-in user's saved matches (optional filters: `matchLength`, `status`)
+- `GET /api/matches/{matchId}` — Fetch a saved match detail including `.mat` transcript and games
+- `GET /api/matches/{matchId}/games` — List saved games within a match owned by the logged-in user
+- `GET /api/results` — Fetch the logged-in user's overall results and breakdown by match length (`user_match_results`)
+
+## Inspecting the H2 Databases While Running
+
+Both services open their on-disk H2 databases with `;AUTO_SERVER=TRUE`, so external SQL clients (IntelliJ Database tool, DBeaver, H2 Shell) can connect while the services are running. Under the `local` Spring profile (used by `start.ps1` / `start.sh`), both services also expose the H2 web console (user `sa`, blank password):
+
+- **Backend DB**: `http://localhost:8080/h2-console` — JDBC URL `jdbc:h2:file:<repo-root>/data/backgammondb;AUTO_SERVER=TRUE`
+- **Auth Service DB**: `http://localhost:8081/h2-console` — JDBC URL `jdbc:h2:file:<repo-root>/data/authdb;AUTO_SERVER=TRUE`
 
 ## Post-Match Study Report (Gemini API)
 

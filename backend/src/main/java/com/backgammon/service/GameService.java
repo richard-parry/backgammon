@@ -31,6 +31,9 @@ import com.backgammon.model.MoveOption;
 import com.backgammon.model.MoveRequest;
 import com.backgammon.model.Player;
 import com.backgammon.model.ResignRequest;
+import com.backgammon.persistence.service.GamePersistenceService;
+import com.backgammon.security.AuthenticatedUser;
+import com.backgammon.security.CurrentUserResolver;
 import com.backgammon.strategy.BoardSnapshot;
 import com.backgammon.strategy.CpuPlayerService;
 import com.backgammon.strategy.CpuPlayerService.CpuDoubleDecision;
@@ -61,18 +64,30 @@ public class GameService {
     private final MatchLogger matchLogger;
     private final MoveAnalysisService moveAnalysisService;
     private final MatchStudyReportService matchStudyReportService;
+    private final GamePersistenceService gamePersistenceService;
 
     @Autowired
     public GameService(
             CpuPlayerService cpuPlayerService,
             MatchLogger matchLogger,
             MoveAnalysisService moveAnalysisService,
-            MatchStudyReportService matchStudyReportService
+            MatchStudyReportService matchStudyReportService,
+            GamePersistenceService gamePersistenceService
     ) {
         this.cpuPlayerService = cpuPlayerService;
         this.matchLogger = matchLogger;
         this.moveAnalysisService = moveAnalysisService;
         this.matchStudyReportService = matchStudyReportService;
+        this.gamePersistenceService = gamePersistenceService;
+    }
+
+    public GameService(
+            CpuPlayerService cpuPlayerService,
+            MatchLogger matchLogger,
+            MoveAnalysisService moveAnalysisService,
+            MatchStudyReportService matchStudyReportService
+    ) {
+        this(cpuPlayerService, matchLogger, moveAnalysisService, matchStudyReportService, null);
     }
 
     public GameService(
@@ -80,11 +95,11 @@ public class GameService {
             MatchLogger matchLogger,
             MoveAnalysisService moveAnalysisService
     ) {
-        this(cpuPlayerService, matchLogger, moveAnalysisService, null);
+        this(cpuPlayerService, matchLogger, moveAnalysisService, null, null);
     }
 
     public GameService(CpuPlayerService cpuPlayerService, MatchLogger matchLogger) {
-        this(cpuPlayerService, matchLogger, null, null);
+        this(cpuPlayerService, matchLogger, null, null, null);
     }
 
     public GameState createGame() {
@@ -104,9 +119,12 @@ public class GameService {
                     ? request.matchLength()
                     : 1;
             BackgammonEngine engine = new BackgammonEngine(id, mode, level, matchLength);
-            games.put(id, new GameSession(engine));
+            AuthenticatedUser currentUser = CurrentUserResolver.getCurrentUser();
+            GameSession session = new GameSession(engine, currentUser);
+            games.put(id, session);
             GameState state = engine.toState();
             matchLogger.logMatchCreated(state);
+            persistSession(session);
             return state;
         } catch (Throwable ex) {
             matchLogger.logException(id, "createGame", ex);
@@ -136,6 +154,7 @@ public class GameService {
                 session.clearPendingCpu();
                 GameState state = session.engine.toState();
                 matchLogger.logSettingsUpdated(state);
+                persistSession(session);
                 return state;
             }
         } catch (Throwable ex) {
@@ -155,6 +174,7 @@ public class GameService {
                 if (after.status() == GameStatus.WAITING_FOR_ROLL && after.currentTurn() != before.currentTurn()) {
                     syncMatFile(session);
                 }
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -171,6 +191,7 @@ public class GameService {
                 GameState before = session.engine.toState();
                 GameState after = session.engine.applyMove(move);
                 matchLogger.logMove(before, after, move, false);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -188,6 +209,7 @@ public class GameService {
                 GameState before = session.engine.toState();
                 GameState after = session.engine.applyMoveBatch(moves);
                 matchLogger.logMoveBatch(before, after, moves, false);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -203,6 +225,7 @@ public class GameService {
                 ensureHumanTurn(session.engine);
                 GameState after = session.engine.undoLastMove();
                 matchLogger.logUndo(after);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -220,6 +243,7 @@ public class GameService {
                 GameState after = session.engine.confirmTurn();
                 matchLogger.logTurnConfirmed(before, after, false);
                 syncMatFile(session);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -237,6 +261,7 @@ public class GameService {
                 session.latestAnalysis = null;
                 matchLogger.logTurnRedo(after);
                 syncMatFile(session);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -254,6 +279,7 @@ public class GameService {
                 GameState after = session.engine.offerDouble();
                 matchLogger.logDoubleOffered(before, after, false);
                 syncMatFile(session);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -278,6 +304,7 @@ public class GameService {
                 }
                 matchLogger.logDoubleResponse(before, after, accept, false);
                 syncMatFile(session);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -294,6 +321,7 @@ public class GameService {
                 GameState after = session.engine.startNextGame();
                 matchLogger.logNextGame(after);
                 syncMatFile(session);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -306,7 +334,9 @@ public class GameService {
         try {
             GameSession session = findSession(id);
             synchronized (session) {
-                return performCpuStepLocked(session);
+                GameState after = performCpuStepLocked(session);
+                persistSession(session);
+                return after;
             }
         } catch (Throwable ex) {
             matchLogger.logException(id, "executeCpuStep", ex);
@@ -332,6 +362,7 @@ public class GameService {
                     }
                     state = performCpuStepLocked(session);
                 }
+                persistSession(session);
                 return state;
             }
         } catch (Throwable ex) {
@@ -350,6 +381,7 @@ public class GameService {
                 GameState state = session.engine.toState();
                 matchLogger.logReset(state);
                 syncMatFile(session);
+                persistSession(session);
                 return state;
             }
         } catch (Throwable ex) {
@@ -378,6 +410,7 @@ public class GameService {
                                 decision.morePointsProbability(),
                                 decision.reason()
                         );
+                        persistSession(session);
                         return rejected;
                     }
                 }
@@ -388,6 +421,7 @@ public class GameService {
                 session.clearPendingCpu();
                 matchLogger.logResign(before, after, resigningPlayer, request.points());
                 syncMatFile(session);
+                persistSession(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -847,24 +881,48 @@ public class GameService {
         }
     }
 
-    private GameSession findSession(String id) {
-        GameSession session = games.get(id);
-        if (session == null) {
-            throw new GameNotFoundException(id);
+    private void persistSession(GameSession session) {
+        if (gamePersistenceService != null && session.owner != null) {
+            gamePersistenceService.saveMatchSnapshot(session.owner, session.engine);
         }
-        return session;
+    }
+
+    public void evictSession(String id) {
+        games.remove(id);
+    }
+
+    private GameSession findSession(String id) {
+        AuthenticatedUser currentUser = CurrentUserResolver.getCurrentUser();
+        GameSession session = games.get(id);
+        if (session != null) {
+            if (session.owner != null && currentUser != null && !session.owner.userId().equals(currentUser.userId())) {
+                throw new GameNotFoundException(id);
+            }
+            return session;
+        }
+        if (gamePersistenceService != null) {
+            Optional<GamePersistenceService.LoadedMatch> loaded = gamePersistenceService.loadMatchSession(id, currentUser);
+            if (loaded.isPresent()) {
+                GameSession restored = new GameSession(loaded.get().engine(), loaded.get().owner());
+                GameSession existing = games.putIfAbsent(id, restored);
+                return existing != null ? existing : restored;
+            }
+        }
+        throw new GameNotFoundException(id);
     }
 
     private static final class GameSession {
         final BackgammonEngine engine;
+        final AuthenticatedUser owner;
         final Deque<MoveOption> pendingCpuMoves = new ArrayDeque<>();
         final Map<String, MoveAnalysisResponse> analysisCache = new ConcurrentHashMap<>();
         MoveAnalysisResponse latestAnalysis;
         String pendingCpuStrategy;
         boolean cpuCheckedDoubleThisTurn;
 
-        GameSession(BackgammonEngine engine) {
+        GameSession(BackgammonEngine engine, AuthenticatedUser owner) {
             this.engine = engine;
+            this.owner = owner;
         }
 
         void clearPendingCpu() {

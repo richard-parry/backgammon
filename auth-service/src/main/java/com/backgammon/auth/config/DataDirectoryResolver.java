@@ -41,6 +41,6 @@ public final class DataDirectoryResolver {
                 .normalize()
                 .toString()
                 .replace('\\', '/');
-        return "jdbc:h2:file:" + normalizedPath;
+        return "jdbc:h2:file:" + normalizedPath + ";AUTO_SERVER=TRUE";
     }
 }

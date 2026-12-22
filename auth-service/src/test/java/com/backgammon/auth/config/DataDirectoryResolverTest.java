@@ -34,7 +34,7 @@ class DataDirectoryResolverTest {
 
         assertThat(Files.isDirectory(dataDir)).isTrue();
         assertThat(jdbcUrl).startsWith("jdbc:h2:file:");
-        assertThat(jdbcUrl).endsWith("/custom-data/authdb");
+        assertThat(jdbcUrl).endsWith("/custom-data/authdb;AUTO_SERVER=TRUE");
         assertThat(jdbcUrl).doesNotContain("\\");
     }
 }

@@ -25,7 +25,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = "backgammon.games-log-dir=target/test-games")
+@TestPropertySource(properties = {
+        "backgammon.games-log-dir=target/test-games",
+        "spring.datasource.url=jdbc:h2:mem:gamecontrollertest;DB_CLOSE_DELAY=-1"
+})
 class GameControllerTest {
 
     private static final String TEST_TOKEN = TestJwtHelper.validToken("test-user-id", "testuser");
@@ -62,6 +65,9 @@ class GameControllerTest {
                         .content("{\"action\":\"test\",\"errorMessage\":\"boom\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("Authentication required."));
+
+        mockMvc.perform(get("/h2-console"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

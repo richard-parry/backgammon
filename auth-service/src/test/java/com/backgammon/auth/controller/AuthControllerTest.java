@@ -188,5 +188,9 @@ class AuthControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tampered))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.valid").value(false));
+
+        // H2 console is disabled outside the local profile
+        mockMvc.perform(get("/h2-console"))
+                .andExpect(status().isForbidden());
     }
 }

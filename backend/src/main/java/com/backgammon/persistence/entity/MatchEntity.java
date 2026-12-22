@@ -1,0 +1,232 @@
+package com.backgammon.persistence.entity;
+
+import com.backgammon.model.CpuLevel;
+import com.backgammon.model.GameMode;
+import com.backgammon.model.GameStatus;
+import com.backgammon.model.Player;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Lob;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+@Entity
+@Table(
+        name = "matches",
+        indexes = {
+                @Index(name = "idx_matches_user_id", columnList = "user_id"),
+                @Index(name = "idx_matches_user_length", columnList = "user_id, match_length"),
+                @Index(name = "idx_matches_user_updated", columnList = "user_id, updated_at")
+        }
+)
+public class MatchEntity {
+
+    @Id
+    @Column(length = 36, nullable = false, updatable = false)
+    private String id;
+
+    @Column(name = "user_id", length = 36, nullable = false, updatable = false)
+    private String userId;
+
+    @Column(length = 64, nullable = false)
+    private String username;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "game_mode", length = 24, nullable = false)
+    private GameMode gameMode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cpu_level", length = 24, nullable = false)
+    private CpuLevel cpuLevel;
+
+    @Column(name = "match_length", nullable = false)
+    private int matchLength;
+
+    @Column(name = "white_score", nullable = false)
+    private int whiteScore;
+
+    @Column(name = "black_score", nullable = false)
+    private int blackScore;
+
+    @Column(name = "current_game_number", nullable = false)
+    private int currentGameNumber;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 32, nullable = false)
+    private GameStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private Player winner;
+
+    @Column(name = "user_won")
+    private Boolean userWon;
+
+    @Column(name = "games_played", nullable = false)
+    private int gamesPlayed;
+
+    @Lob
+    @Column(name = "mat_transcript", columnDefinition = "CLOB")
+    private String matTranscript;
+
+    @Lob
+    @Column(name = "engine_snapshot_json", columnDefinition = "CLOB")
+    private String engineSnapshotJson;
+
+    @Column(name = "started_at", nullable = false, updatable = false)
+    private Instant startedAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    protected MatchEntity() {
+    }
+
+    public MatchEntity(String id, String userId, String username, Instant startedAt) {
+        this.id = id;
+        this.userId = userId;
+        this.username = username;
+        this.startedAt = startedAt;
+        this.updatedAt = startedAt;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
+    public GameMode getGameMode() {
+        return gameMode;
+    }
+
+    public void setGameMode(GameMode gameMode) {
+        this.gameMode = gameMode;
+    }
+
+    public CpuLevel getCpuLevel() {
+        return cpuLevel;
+    }
+
+    public void setCpuLevel(CpuLevel cpuLevel) {
+        this.cpuLevel = cpuLevel;
+    }
+
+    public int getMatchLength() {
+        return matchLength;
+    }
+
+    public void setMatchLength(int matchLength) {
+        this.matchLength = matchLength;
+    }
+
+    public int getWhiteScore() {
+        return whiteScore;
+    }
+
+    public void setWhiteScore(int whiteScore) {
+        this.whiteScore = whiteScore;
+    }
+
+    public int getBlackScore() {
+        return blackScore;
+    }
+
+    public void setBlackScore(int blackScore) {
+        this.blackScore = blackScore;
+    }
+
+    public int getCurrentGameNumber() {
+        return currentGameNumber;
+    }
+
+    public void setCurrentGameNumber(int currentGameNumber) {
+        this.currentGameNumber = currentGameNumber;
+    }
+
+    public GameStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(GameStatus status) {
+        this.status = status;
+    }
+
+    public Player getWinner() {
+        return winner;
+    }
+
+    public void setWinner(Player winner) {
+        this.winner = winner;
+    }
+
+    public Boolean getUserWon() {
+        return userWon;
+    }
+
+    public void setUserWon(Boolean userWon) {
+        this.userWon = userWon;
+    }
+
+    public int getGamesPlayed() {
+        return gamesPlayed;
+    }
+
+    public void setGamesPlayed(int gamesPlayed) {
+        this.gamesPlayed = gamesPlayed;
+    }
+
+    public String getMatTranscript() {
+        return matTranscript;
+    }
+
+    public void setMatTranscript(String matTranscript) {
+        this.matTranscript = matTranscript;
+    }
+
+    public String getEngineSnapshotJson() {
+        return engineSnapshotJson;
+    }
+
+    public void setEngineSnapshotJson(String engineSnapshotJson) {
+        this.engineSnapshotJson = engineSnapshotJson;
+    }
+
+    public Instant getStartedAt() {
+        return startedAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+
+    public void setCompletedAt(Instant completedAt) {
+        this.completedAt = completedAt;
+    }
+}
