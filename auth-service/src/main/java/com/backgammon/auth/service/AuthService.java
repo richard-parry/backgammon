@@ -7,8 +7,10 @@ import com.backgammon.auth.dto.AuthModels.UserProfileResponse;
 import com.backgammon.auth.model.UserAccount;
 import com.backgammon.auth.repository.UserAccountRepository;
 import com.backgammon.auth.security.JwtTokenService;
+import com.backgammon.auth.service.AuthExceptions.ForbiddenException;
 import com.backgammon.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.backgammon.auth.service.AuthExceptions.InvalidTokenException;
+import com.backgammon.auth.service.AuthExceptions.UserNotFoundException;
 import com.backgammon.auth.service.AuthExceptions.UsernameAlreadyExistsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -52,6 +54,7 @@ public class AuthService {
                 username,
                 normalized,
                 passwordEncoder.encode(request.password()),
+                UserAccount.ROLE_USER,
                 now
         );
         user.setLastLoginAt(now);
@@ -91,6 +94,29 @@ public class AuthService {
                 .map(AuthService::toProfile);
     }
 
+    @Transactional(readOnly = true)
+    public UserProfileResponse lookupUserAsSystem(String authorizationHeader, String username) {
+        String token = extractBearerToken(authorizationHeader);
+        if (token == null) {
+            throw new InvalidTokenException("Authentication required.");
+        }
+        JwtTokenService.JwtClaims claims = jwtTokenService.verifyToken(token)
+                .orElseThrow(() -> new InvalidTokenException("Authentication required."));
+        UserAccount caller = userRepository.findById(claims.userId())
+                .orElseThrow(() -> new InvalidTokenException("Authentication required."));
+        if (!UserAccount.ROLE_SYSTEM.equalsIgnoreCase(claims.role())
+                || !UserAccount.ROLE_SYSTEM.equalsIgnoreCase(caller.getRole())) {
+            throw new ForbiddenException("System role required.");
+        }
+        if (username == null || username.isBlank()) {
+            throw new UserNotFoundException("User not found.");
+        }
+        String normalized = normalizeUsername(username);
+        UserAccount target = userRepository.findByUsernameNormalized(normalized)
+                .orElseThrow(() -> new UserNotFoundException("User '" + username + "' not found."));
+        return toProfile(target);
+    }
+
     private AuthResponse buildAuthResponse(UserAccount user) {
         String token = jwtTokenService.generateToken(user);
         return new AuthResponse(
@@ -102,7 +128,7 @@ public class AuthService {
     }
 
     private static UserProfileResponse toProfile(UserAccount user) {
-        return new UserProfileResponse(user.getId(), user.getUsername(), user.getCreatedAt());
+        return new UserProfileResponse(user.getId(), user.getUsername(), user.getRole(), user.getCreatedAt());
     }
 
     private static String normalizeUsername(String username) {

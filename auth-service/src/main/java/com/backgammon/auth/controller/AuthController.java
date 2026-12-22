@@ -11,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -54,6 +55,14 @@ public class AuthController {
                 .map(user -> ResponseEntity.ok(new TokenValidationResponse(true, user)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(new TokenValidationResponse(false, null)));
+    }
+
+    @GetMapping("/system/users/{username}")
+    public UserProfileResponse lookupUserAsSystem(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
+            @PathVariable String username
+    ) {
+        return authService.lookupUserAsSystem(authHeader, username);
     }
 
     @PostMapping("/logout")

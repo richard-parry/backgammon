@@ -20,4 +20,10 @@ public interface MatchRepository extends JpaRepository<MatchEntity, String> {
     List<MatchEntity> findByUserIdAndMatchLengthAndStatusOrderByUpdatedAtDesc(String userId, int matchLength, GameStatus status);
 
     List<MatchEntity> findByUserIdAndMatchLengthAndStatus(String userId, int matchLength, GameStatus status);
+
+    Optional<MatchEntity> findFirstByImportContentHash(String importContentHash);
+
+    Optional<MatchEntity> findFirstBySourceSiteAndExternalMatchId(String sourceSite, String externalMatchId);
+
+    Optional<MatchEntity> findFirstByExternalMatchId(String externalMatchId);
 }

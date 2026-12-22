@@ -21,7 +21,9 @@ import java.time.Instant;
         indexes = {
                 @Index(name = "idx_matches_user_id", columnList = "user_id"),
                 @Index(name = "idx_matches_user_length", columnList = "user_id, match_length"),
-                @Index(name = "idx_matches_user_updated", columnList = "user_id, updated_at")
+                @Index(name = "idx_matches_user_updated", columnList = "user_id, updated_at"),
+                @Index(name = "idx_matches_import_hash", columnList = "import_content_hash"),
+                @Index(name = "idx_matches_external_id", columnList = "source_site, external_match_id")
         }
 )
 public class MatchEntity {
@@ -77,6 +79,24 @@ public class MatchEntity {
     @Lob
     @Column(name = "engine_snapshot_json", columnDefinition = "CLOB")
     private String engineSnapshotJson;
+
+    @Column(name = "import_content_hash", length = 64)
+    private String importContentHash;
+
+    @Column(name = "import_source_filename", length = 255)
+    private String importSourceFilename;
+
+    @Column(name = "source_site", length = 64)
+    private String sourceSite;
+
+    @Column(name = "external_match_id", length = 128)
+    private String externalMatchId;
+
+    @Column(name = "player1_name", length = 64)
+    private String player1Name;
+
+    @Column(name = "player2_name", length = 64)
+    private String player2Name;
 
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
@@ -208,6 +228,54 @@ public class MatchEntity {
 
     public void setEngineSnapshotJson(String engineSnapshotJson) {
         this.engineSnapshotJson = engineSnapshotJson;
+    }
+
+    public String getImportContentHash() {
+        return importContentHash;
+    }
+
+    public void setImportContentHash(String importContentHash) {
+        this.importContentHash = importContentHash;
+    }
+
+    public String getImportSourceFilename() {
+        return importSourceFilename;
+    }
+
+    public void setImportSourceFilename(String importSourceFilename) {
+        this.importSourceFilename = importSourceFilename;
+    }
+
+    public String getSourceSite() {
+        return sourceSite;
+    }
+
+    public void setSourceSite(String sourceSite) {
+        this.sourceSite = sourceSite;
+    }
+
+    public String getExternalMatchId() {
+        return externalMatchId;
+    }
+
+    public void setExternalMatchId(String externalMatchId) {
+        this.externalMatchId = externalMatchId;
+    }
+
+    public String getPlayer1Name() {
+        return player1Name;
+    }
+
+    public void setPlayer1Name(String player1Name) {
+        this.player1Name = player1Name;
+    }
+
+    public String getPlayer2Name() {
+        return player2Name;
+    }
+
+    public void setPlayer2Name(String player2Name) {
+        this.player2Name = player2Name;
     }
 
     public Instant getStartedAt() {

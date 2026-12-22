@@ -36,6 +36,7 @@ public final class AuthModels {
     public record UserProfileResponse(
             String id,
             String username,
+            String role,
             Instant createdAt
     ) {
     }
