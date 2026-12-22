@@ -1,5 +1,6 @@
 package com.backgammon.engine;
 
+import com.backgammon.model.CombinedMoveOption;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.GameMode;
 import com.backgammon.model.GameState;
@@ -8,13 +9,18 @@ import com.backgammon.model.MoveOption;
 import com.backgammon.model.MoveRequest;
 import com.backgammon.model.Player;
 import com.backgammon.model.PointMakeOption;
+import com.backgammon.model.ResignOption;
+import com.backgammon.strategy.BoardSnapshot;
 
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -63,6 +69,16 @@ public class BackgammonEngine {
     private boolean crawfordUsed;
     private boolean openingRollCompleted;
 
+    private int turnNumber;
+    private BoardSnapshot turnStartBoard;
+    private List<Integer> turnStartDice = List.of();
+    private final List<MoveOption> playedMovesInTurn = new ArrayList<>();
+    private CompletedTurn lastCompletedTurn;
+    private CompletedTurn lastHumanTurn;
+    private PreConfirmSnapshot redoSnapshot;
+    private Instant matchStartedAt;
+    private final List<MatchGameRecord> matchGames = new ArrayList<>();
+
     public BackgammonEngine(String id) {
         this(id, GameMode.TWO_PLAYER, CpuLevel.INTERMEDIATE, 1);
     }
@@ -94,6 +110,13 @@ public class BackgammonEngine {
         crawfordUsed = false;
         winner = null;
         lastCpuStrategy = null;
+        turnNumber = 0;
+        lastCompletedTurn = null;
+        lastHumanTurn = null;
+        redoSnapshot = null;
+        matchStartedAt = Instant.now();
+        matchGames.clear();
+        matchGames.add(new MatchGameRecord(1, 0, 0, new ArrayList<>()));
         resetBoardForNewGame();
     }
 
@@ -127,6 +150,10 @@ public class BackgammonEngine {
         lastCpuStrategy = null;
         openingRollCompleted = false;
         undoStack.clear();
+        turnStartBoard = null;
+        turnStartDice = List.of();
+        playedMovesInTurn.clear();
+        redoSnapshot = null;
 
         if (gameNumber == 1) {
             lastMessage = "New game started. White to roll.";
@@ -147,6 +174,7 @@ public class BackgammonEngine {
         } else {
             crawfordGame = false;
         }
+        matchGames.add(new MatchGameRecord(gameNumber, whiteScore, blackScore, new ArrayList<>()));
         resetBoardForNewGame();
         return toState();
     }
@@ -164,30 +192,38 @@ public class BackgammonEngine {
         }
         if (matchLength != null) {
             int validated = validateMatchLength(matchLength);
-            boolean changed = this.matchLength != validated;
-            this.matchLength = validated;
-            if (changed) {
-                if (whiteScore >= this.matchLength
-                        || blackScore >= this.matchLength
-                        || status == GameStatus.FINISHED
-                        || status == GameStatus.GAME_OVER) {
-                    reset();
-                } else if (this.matchLength == 1) {
-                    cubeValue = 1;
-                    cubeOwner = null;
-                    doubleOfferedBy = null;
-                    crawfordGame = false;
-                    if (status == GameStatus.WAITING_FOR_DOUBLE_RESPONSE) {
-                        status = GameStatus.WAITING_FOR_ROLL;
-                        lastMessage = currentTurn + " to roll.";
-                    }
-                }
+            if (validated != this.matchLength && isMatchStarted()) {
+                throw new IllegalStateException("Match length cannot be changed after a match has started.");
             }
+            this.matchLength = validated;
         }
     }
 
     public void setLastCpuStrategy(String lastCpuStrategy) {
         this.lastCpuStrategy = lastCpuStrategy;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public Instant getMatchStartedAt() {
+        return matchStartedAt;
+    }
+
+    public List<MatchGameRecord> getMatchGames() {
+        List<MatchGameRecord> copy = new ArrayList<>(matchGames.size());
+        for (MatchGameRecord g : matchGames) {
+            copy.add(new MatchGameRecord(g.gameNumber(), g.startWhiteScore(), g.startBlackScore(), List.copyOf(g.events())));
+        }
+        return copy;
+    }
+
+    private List<MatchEvent> currentGameEvents() {
+        if (matchGames.isEmpty()) {
+            matchGames.add(new MatchGameRecord(gameNumber, whiteScore, blackScore, new ArrayList<>()));
+        }
+        return matchGames.get(matchGames.size() - 1).events();
     }
 
     public GameMode getGameMode() {
@@ -238,6 +274,26 @@ public class BackgammonEngine {
         return openingRollCompleted;
     }
 
+    public boolean isMatchStarted() {
+        return openingRollCompleted
+                || gameNumber > 1
+                || whiteScore > 0
+                || blackScore > 0
+                || status != GameStatus.WAITING_FOR_ROLL;
+    }
+
+    public boolean canRedoTurn() {
+        return redoSnapshot != null;
+    }
+
+    public CompletedTurn getLastCompletedTurn() {
+        return lastCompletedTurn;
+    }
+
+    public CompletedTurn getLastHumanTurn() {
+        return lastHumanTurn;
+    }
+
     public boolean canCurrentPlayerDouble() {
         return status == GameStatus.WAITING_FOR_ROLL
                 && openingRollCompleted
@@ -253,7 +309,9 @@ public class BackgammonEngine {
             throw new IllegalStateException("Doubling is not available right now.");
         }
         doubleOfferedBy = currentTurn;
+        redoSnapshot = null;
         status = GameStatus.WAITING_FOR_DOUBLE_RESPONSE;
+        currentGameEvents().add(new DoubleOfferEvent(currentTurn, cubeValue * 2));
         lastMessage = currentTurn + " offers a double to " + (cubeValue * 2) + "! "
                 + currentTurn.opponent() + " must Take or Drop.";
         return toState();
@@ -266,6 +324,7 @@ public class BackgammonEngine {
         Player doubler = doubleOfferedBy;
         Player responder = doubler.opponent();
         doubleOfferedBy = null;
+        currentGameEvents().add(new DoubleResponseEvent(responder, accept));
 
         if (accept) {
             cubeValue *= 2;
@@ -300,6 +359,7 @@ public class BackgammonEngine {
 
         openingRollCompleted = true;
         undoStack.clear();
+        redoSnapshot = null;
 
         dice = List.of(die1, die2);
         diceOwner = currentTurn;
@@ -315,13 +375,20 @@ public class BackgammonEngine {
 
         List<MoveOption> legalMoves = computeLegalMoves();
         if (legalMoves.isEmpty()) {
+            turnStartBoard = null;
+            turnStartDice = List.of();
+            playedMovesInTurn.clear();
             Player passedPlayer = currentTurn;
+            currentGameEvents().add(new TurnRollEvent(passedPlayer, die1, die2, List.of()));
             currentTurn = currentTurn.opponent();
             remainingDice.clear();
             status = GameStatus.WAITING_FOR_ROLL;
             lastMessage = passedPlayer + " rolled " + die1 + "-" + die2
                     + " and has no legal moves. Turn passes to " + currentTurn + ".";
         } else {
+            turnStartBoard = new BoardSnapshot(points, whiteBar, blackBar, whiteBorneOff, blackBorneOff);
+            turnStartDice = List.of(die1, die2);
+            playedMovesInTurn.clear();
             status = GameStatus.WAITING_FOR_MOVE;
             lastMessage = currentTurn + " rolled " + die1 + "-" + die2 + ".";
         }
@@ -341,7 +408,9 @@ public class BackgammonEngine {
                         "Illegal move from " + move.fromPoint() + " to " + move.toPoint() + "."));
 
         undoStack.push(captureTurnSnapshot());
+        redoSnapshot = null;
         executeMove(matched);
+        playedMovesInTurn.add(matched);
         remainingDice.remove(Integer.valueOf(matched.dieUsed()));
 
         updatePostMoveStatus();
@@ -366,6 +435,7 @@ public class BackgammonEngine {
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "Illegal move in batch from " + move.fromPoint() + " to " + move.toPoint() + "."));
                 executeMove(matched);
+                playedMovesInTurn.add(matched);
                 remainingDice.remove(Integer.valueOf(matched.dieUsed()));
             }
         } catch (RuntimeException ex) {
@@ -374,6 +444,7 @@ public class BackgammonEngine {
         }
 
         undoStack.push(before);
+        redoSnapshot = null;
         updatePostMoveStatus();
         return toState();
     }
@@ -394,6 +465,45 @@ public class BackgammonEngine {
         if (status != GameStatus.WAITING_FOR_CONFIRM) {
             throw new IllegalStateException("Cannot confirm turn until all available moves are made.");
         }
+        int prevWhiteScore = whiteScore;
+        int prevBlackScore = blackScore;
+        GameStatus prevStatus = status;
+        Player prevWinner = winner;
+        Player prevGameWinner = gameWinner;
+        int prevCubeValue = cubeValue;
+        Player prevCubeOwner = cubeOwner;
+        boolean prevCrawfordGame = crawfordGame;
+        boolean prevCrawfordUsed = crawfordUsed;
+        Player finishedPlayer = currentTurn;
+        boolean isCpuMove = gameMode == GameMode.ONE_PLAYER && finishedPlayer == Player.BLACK;
+        int preConfirmEventCount = currentGameEvents().size();
+
+        CompletedTurn recorded = recordCompletedTurn();
+        if (recorded != null && recorded.dice().size() >= 2) {
+            currentGameEvents().add(new TurnRollEvent(
+                    finishedPlayer,
+                    recorded.dice().get(0),
+                    recorded.dice().get(1),
+                    List.copyOf(recorded.playedMoves())
+            ));
+        }
+        if (!isCpuMove && recorded != null) {
+            redoSnapshot = new PreConfirmSnapshot(
+                    recorded,
+                    prevWhiteScore,
+                    prevBlackScore,
+                    prevStatus,
+                    prevWinner,
+                    prevGameWinner,
+                    prevCubeValue,
+                    prevCubeOwner,
+                    prevCrawfordGame,
+                    prevCrawfordUsed,
+                    preConfirmEventCount
+            );
+        } else {
+            redoSnapshot = null;
+        }
         undoStack.clear();
         remainingDice.clear();
 
@@ -411,10 +521,65 @@ public class BackgammonEngine {
             return toState();
         }
 
-        Player finishedPlayer = currentTurn;
         currentTurn = currentTurn.opponent();
         status = GameStatus.WAITING_FOR_ROLL;
         lastMessage = finishedPlayer + " completed their turn. " + currentTurn + " to roll.";
+        return toState();
+    }
+
+    public GameState redoLastTurn() {
+        if (redoSnapshot == null) {
+            throw new IllegalStateException("No turn is available to redo.");
+        }
+        PreConfirmSnapshot snap = redoSnapshot;
+        CompletedTurn completed = snap.completedTurn();
+        BoardSnapshot start = completed.startBoard();
+
+        System.arraycopy(start.getPoints(), 0, points, 0, BOARD_SIZE);
+        whiteBar = start.getBarCount(Player.WHITE);
+        blackBar = start.getBarCount(Player.BLACK);
+        whiteBorneOff = start.getBorneOff(Player.WHITE);
+        blackBorneOff = start.getBorneOff(Player.BLACK);
+
+        currentTurn = completed.player();
+        dice = new ArrayList<>(completed.dice());
+        diceOwner = completed.player();
+        remainingDice = new ArrayList<>();
+        if (completed.dice().size() == 2 && completed.dice().get(0).equals(completed.dice().get(1))) {
+            int d = completed.dice().get(0);
+            for (int i = 0; i < 4; i++) {
+                remainingDice.add(d);
+            }
+        } else {
+            remainingDice.addAll(completed.dice());
+        }
+
+        whiteScore = snap.whiteScore();
+        blackScore = snap.blackScore();
+        winner = snap.winner();
+        gameWinner = snap.gameWinner();
+        cubeValue = snap.cubeValue();
+        cubeOwner = snap.cubeOwner();
+        crawfordGame = snap.crawfordGame();
+        crawfordUsed = snap.crawfordUsed();
+        doubleOfferedBy = null;
+        status = GameStatus.WAITING_FOR_MOVE;
+
+        List<MatchEvent> events = currentGameEvents();
+        while (events.size() > snap.preConfirmEventCount()) {
+            events.remove(events.size() - 1);
+        }
+
+        undoStack.clear();
+        playedMovesInTurn.clear();
+        turnStartBoard = start.copy();
+        turnStartDice = List.copyOf(completed.dice());
+        redoSnapshot = null;
+
+        String diceStr = completed.dice().size() >= 2
+                ? completed.dice().get(0) + "-" + completed.dice().get(1)
+                : String.valueOf(completed.dice());
+        lastMessage = currentTurn + " is redoing roll " + diceStr + ".";
         return toState();
     }
 
@@ -435,6 +600,32 @@ public class BackgammonEngine {
         }
     }
 
+    private CompletedTurn recordCompletedTurn() {
+        CompletedTurn completed = null;
+        if (turnStartBoard != null && !turnStartDice.isEmpty() && !playedMovesInTurn.isEmpty()) {
+            turnNumber++;
+            BoardSnapshot endBoard = new BoardSnapshot(points, whiteBar, blackBar, whiteBorneOff, blackBorneOff);
+            completed = new CompletedTurn(
+                    gameNumber,
+                    turnNumber,
+                    currentTurn,
+                    List.copyOf(turnStartDice),
+                    turnStartBoard.copy(),
+                    List.copyOf(playedMovesInTurn),
+                    endBoard
+            );
+            lastCompletedTurn = completed;
+            boolean isCpuMove = gameMode == GameMode.ONE_PLAYER && currentTurn == Player.BLACK;
+            if (!isCpuMove) {
+                lastHumanTurn = completed;
+            }
+        }
+        turnStartBoard = null;
+        turnStartDice = List.of();
+        playedMovesInTurn.clear();
+        return completed;
+    }
+
     private TurnSnapshot captureTurnSnapshot() {
         return new TurnSnapshot(
                 Arrays.copyOf(points, points.length),
@@ -444,7 +635,8 @@ public class BackgammonEngine {
                 blackBorneOff,
                 new ArrayList<>(remainingDice),
                 status,
-                lastMessage
+                lastMessage,
+                playedMovesInTurn.size()
         );
     }
 
@@ -457,6 +649,9 @@ public class BackgammonEngine {
         remainingDice = new ArrayList<>(snapshot.remainingDice());
         status = snapshot.status();
         lastMessage = snapshot.lastMessage();
+        while (playedMovesInTurn.size() > snapshot.playedMovesCount()) {
+            playedMovesInTurn.remove(playedMovesInTurn.size() - 1);
+        }
     }
 
     private void completeGameWin(Player winPlayer, int pointsAwarded, String messagePrefix) {
@@ -469,11 +664,14 @@ public class BackgammonEngine {
         undoStack.clear();
         gameWinner = winPlayer;
 
-        if (getScore(winPlayer) >= matchLength) {
+        boolean wonMatch = getScore(winPlayer) >= matchLength;
+        currentGameEvents().add(new GameWinEvent(winPlayer, pointsAwarded, wonMatch));
+
+        if (wonMatch) {
             winner = winPlayer;
             status = GameStatus.FINISHED;
             if (matchLength == 1) {
-                lastMessage = winPlayer + " wins the game!";
+                lastMessage = messagePrefix + "!";
             } else {
                 lastMessage = messagePrefix + " and wins the match (" + whiteScore + "-" + blackScore + ")!";
             }
@@ -514,9 +712,113 @@ public class BackgammonEngine {
         return player == Player.WHITE ? whiteScore : blackScore;
     }
 
+    public void validateResignPoints(int points) {
+        if (status != GameStatus.WAITING_FOR_ROLL
+                && status != GameStatus.WAITING_FOR_MOVE
+                && status != GameStatus.WAITING_FOR_CONFIRM) {
+            throw new IllegalStateException("Cannot resign right now.");
+        }
+        List<ResignOption> options = computeValidResignOptions();
+        boolean valid = options.stream().anyMatch(o -> o.points() == points);
+        if (!valid) {
+            throw new IllegalArgumentException("Invalid resign value: " + points + ".");
+        }
+    }
+
+    public GameState recordResignRejected(String message) {
+        this.lastMessage = message;
+        return toState();
+    }
+
+    public GameState resign(int points) {
+        Player resigningPlayer = gameMode == GameMode.ONE_PLAYER ? Player.WHITE : currentTurn;
+        return resignForPlayer(resigningPlayer, points);
+    }
+
+    public GameState resignForPlayer(Player resigningPlayer, int points) {
+        if (status != GameStatus.WAITING_FOR_ROLL
+                && status != GameStatus.WAITING_FOR_MOVE
+                && status != GameStatus.WAITING_FOR_CONFIRM) {
+            throw new IllegalStateException("Cannot resign right now.");
+        }
+        List<ResignOption> options = computeValidResignOptionsFor(resigningPlayer);
+        boolean valid = options.stream().anyMatch(o -> o.points() == points);
+        if (!valid) {
+            throw new IllegalArgumentException("Invalid resign value: " + points + ".");
+        }
+        Player winnerPlayer = resigningPlayer.opponent();
+        turnStartBoard = null;
+        turnStartDice = List.of();
+        playedMovesInTurn.clear();
+        redoSnapshot = null;
+        String prefix = resigningPlayer + " resigned. " + winnerPlayer + " wins "
+                + points + " point" + (points == 1 ? "" : "s");
+        completeGameWin(winnerPlayer, points, prefix);
+        return toState();
+    }
+
+    public List<ResignOption> computeValidResignOptions() {
+        if (status != GameStatus.WAITING_FOR_ROLL
+                && status != GameStatus.WAITING_FOR_MOVE
+                && status != GameStatus.WAITING_FOR_CONFIRM) {
+            return List.of();
+        }
+        Player resigningPlayer = gameMode == GameMode.ONE_PLAYER ? Player.WHITE : currentTurn;
+        return computeValidResignOptionsFor(resigningPlayer);
+    }
+
+    private List<ResignOption> computeValidResignOptionsFor(Player resigningPlayer) {
+        Player opponent = resigningPlayer.opponent();
+        int pointsToMatch = Math.max(1, matchLength - getScore(opponent));
+        int maxMultiplier = computeWinMultiplier(opponent);
+
+        List<ResignOption> options = new ArrayList<>();
+        Set<Integer> seen = new LinkedHashSet<>();
+
+        int singlePts = Math.min(cubeValue, pointsToMatch);
+        boolean singleEnds = singlePts >= pointsToMatch;
+        String singleLabel = singleEnds
+                ? (matchLength == 1 ? "Game (" + singlePts + " pt)" : "Match (" + singlePts + " pt" + (singlePts == 1 ? "" : "s") + ")")
+                : "Single (" + singlePts + " pt" + (singlePts == 1 ? "" : "s") + ")";
+        options.add(new ResignOption(singlePts, singleLabel, singleEnds));
+        seen.add(singlePts);
+
+        if (maxMultiplier >= 2 && cubeValue < pointsToMatch) {
+            int gammonPts = Math.min(cubeValue * 2, pointsToMatch);
+            if (seen.add(gammonPts)) {
+                boolean ends = gammonPts >= pointsToMatch;
+                String label = ends
+                        ? "Match (" + gammonPts + " pts)"
+                        : "Gammon (" + gammonPts + " pts)";
+                options.add(new ResignOption(gammonPts, label, ends));
+            }
+        }
+
+        if (maxMultiplier >= 3 && cubeValue * 2 < pointsToMatch) {
+            int bgPts = Math.min(cubeValue * 3, pointsToMatch);
+            if (seen.add(bgPts)) {
+                boolean ends = bgPts >= pointsToMatch;
+                String label = ends
+                        ? "Match (" + bgPts + " pts)"
+                        : "Backgammon (" + bgPts + " pts)";
+                options.add(new ResignOption(bgPts, label, ends));
+            }
+        }
+
+        if (seen.add(pointsToMatch)) {
+            options.add(new ResignOption(pointsToMatch, "Match (" + pointsToMatch + " pts)", true));
+        }
+
+        return options;
+    }
+
     public GameState toState() {
         List<MoveOption> legalMoves = status == GameStatus.WAITING_FOR_MOVE ? computeLegalMoves() : List.of();
         List<PointMakeOption> pointMakeOptions = status == GameStatus.WAITING_FOR_MOVE ? computePointMakeOptions() : List.of();
+        List<CombinedMoveOption> combinedMoveOptions = status == GameStatus.WAITING_FOR_MOVE
+                ? computeCombinedMoveOptions(legalMoves)
+                : List.of();
+        List<ResignOption> resignOptions = computeValidResignOptions();
         boolean canUndo = (status == GameStatus.WAITING_FOR_MOVE || status == GameStatus.WAITING_FOR_CONFIRM)
                 && !undoStack.isEmpty();
         boolean canConfirm = status == GameStatus.WAITING_FOR_CONFIRM;
@@ -551,8 +853,197 @@ public class BackgammonEngine {
                 gameWinner,
                 pointMakeOptions,
                 canUndo,
-                canConfirm
+                canConfirm,
+                isMatchStarted(),
+                canRedoTurn(),
+                combinedMoveOptions,
+                resignOptions
         );
+    }
+
+    private List<CombinedMoveOption> computeCombinedMoveOptions(List<MoveOption> singleLegalMoves) {
+        if (remainingDice.size() < 2 || singleLegalMoves.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> singlePairs = new LinkedHashSet<>();
+        Set<Integer> sources = new LinkedHashSet<>();
+        for (MoveOption m : singleLegalMoves) {
+            singlePairs.add(pairKey(m.fromPoint(), m.toPoint()));
+            sources.add(m.fromPoint());
+        }
+
+        List<CombinedMoveOption> results = new ArrayList<>();
+        int direction = currentTurn == Player.WHITE ? -1 : 1;
+        boolean allEqual = true;
+        int firstDieVal = remainingDice.get(0);
+        for (int i = 1; i < remainingDice.size(); i++) {
+            if (remainingDice.get(i) != firstDieVal) {
+                allEqual = false;
+                break;
+            }
+        }
+
+        for (int from : sources) {
+            if (from == MoveRequest.BAR && getBarCount(currentTurn) >= 2) {
+                continue;
+            }
+
+            if (!allEqual && remainingDice.size() == 2) {
+                int dHi = Math.max(remainingDice.get(0), remainingDice.get(1));
+                int dLo = Math.min(remainingDice.get(0), remainingDice.get(1));
+                Map<Integer, CombinedChoice> chosenByTarget = new LinkedHashMap<>();
+
+                for (int[] order : new int[][]{{dHi, dLo}, {dLo, dHi}}) {
+                    int step1Die = order[0];
+                    int step2Die = order[1];
+                    BoardSnapshot sim = new BoardSnapshot(points, whiteBar, blackBar, whiteBorneOff, blackBorneOff);
+
+                    int mid = computeLandingPoint(sim, currentTurn, from, step1Die, direction);
+                    if (mid < 0 || mid >= BOARD_SIZE) {
+                        continue;
+                    }
+                    boolean firstHits = isOpponentBlot(sim.getPoints(), currentTurn, mid);
+                    MoveOption step1 = new MoveOption(from, mid, step1Die);
+                    sim.applyMove(currentTurn, step1);
+
+                    int finalTo = computeLandingPoint(sim, currentTurn, mid, step2Die, direction);
+                    if (finalTo == Integer.MIN_VALUE) {
+                        continue;
+                    }
+                    if (singlePairs.contains(pairKey(from, finalTo))) {
+                        continue;
+                    }
+                    MoveOption step2 = new MoveOption(mid, finalTo, step2Die);
+                    CombinedChoice candidate = new CombinedChoice(firstHits, List.of(step1, step2));
+                    CombinedChoice existing = chosenByTarget.get(finalTo);
+                    if (existing == null || (existing.firstHits() && !candidate.firstHits())) {
+                        chosenByTarget.put(finalTo, candidate);
+                    }
+                }
+
+                for (Map.Entry<Integer, CombinedChoice> entry : chosenByTarget.entrySet()) {
+                    results.add(new CombinedMoveOption(from, entry.getKey(), entry.getValue().moves()));
+                }
+            } else if (allEqual) {
+                int die = firstDieVal;
+                int count = remainingDice.size();
+                BoardSnapshot sim = new BoardSnapshot(points, whiteBar, blackBar, whiteBorneOff, blackBorneOff);
+                List<MoveOption> steps = new ArrayList<>();
+                Set<Integer> addedTargets = new LinkedHashSet<>();
+
+                int pos = computeLandingPoint(sim, currentTurn, from, die, direction);
+                if (pos < 0 || pos >= BOARD_SIZE) {
+                    continue;
+                }
+                MoveOption step1 = new MoveOption(from, pos, die);
+                sim.applyMove(currentTurn, step1);
+                steps.add(step1);
+
+                for (int step = 2; step <= count; step++) {
+                    int nextPos = computeLandingPoint(sim, currentTurn, pos, die, direction);
+                    if (nextPos == Integer.MIN_VALUE) {
+                        break;
+                    }
+                    MoveOption nextStep = new MoveOption(pos, nextPos, die);
+                    sim.applyMove(currentTurn, nextStep);
+                    steps.add(nextStep);
+                    pos = nextPos;
+
+                    if (!singlePairs.contains(pairKey(from, nextPos)) && addedTargets.add(nextPos)) {
+                        results.add(new CombinedMoveOption(from, nextPos, List.copyOf(steps)));
+                    }
+                    if (nextPos == MoveRequest.BEAR_OFF) {
+                        break;
+                    }
+                }
+            }
+        }
+        return results;
+    }
+
+    private static long pairKey(int from, int to) {
+        return (((long) from) << 32) ^ (to & 0xFFFFFFFFL);
+    }
+
+    private static boolean isOpponentBlot(int[] boardPoints, Player player, int point) {
+        if (point < 0 || point >= BOARD_SIZE) {
+            return false;
+        }
+        return player == Player.WHITE ? boardPoints[point] == -1 : boardPoints[point] == 1;
+    }
+
+    private static int computeLandingPoint(BoardSnapshot sim, Player player, int from, int die, int direction) {
+        int[] simPoints = sim.getPoints();
+        if (from == MoveRequest.BAR) {
+            int entry = player == Player.WHITE ? BOARD_SIZE - die : die - 1;
+            return canLandOn(simPoints, player, entry) ? entry : Integer.MIN_VALUE;
+        }
+        int target = from + direction * die;
+        if (target >= 0 && target < BOARD_SIZE) {
+            return canLandOn(simPoints, player, target) ? target : Integer.MIN_VALUE;
+        }
+        if (allCheckersInHomeBoard(sim, player) && canBearOffFrom(simPoints, player, from, die)) {
+            return MoveRequest.BEAR_OFF;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static boolean canLandOn(int[] boardPoints, Player player, int point) {
+        return player == Player.WHITE ? boardPoints[point] >= -1 : boardPoints[point] <= 1;
+    }
+
+    private static boolean allCheckersInHomeBoard(BoardSnapshot sim, Player player) {
+        if (sim.getBarCount(player) > 0) {
+            return false;
+        }
+        int[] boardPoints = sim.getPoints();
+        if (player == Player.WHITE) {
+            for (int i = 6; i < BOARD_SIZE; i++) {
+                if (boardPoints[i] > 0) {
+                    return false;
+                }
+            }
+            return true;
+        } else {
+            for (int i = 0; i < 18; i++) {
+                if (boardPoints[i] < 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private static boolean canBearOffFrom(int[] boardPoints, Player player, int from, int die) {
+        if (player == Player.WHITE) {
+            int requiredDie = from + 1;
+            if (die == requiredDie) {
+                return true;
+            }
+            if (die > requiredDie) {
+                for (int i = from + 1; i <= 5; i++) {
+                    if (boardPoints[i] > 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        } else {
+            int requiredDie = BOARD_SIZE - from;
+            if (die == requiredDie) {
+                return true;
+            }
+            if (die > requiredDie) {
+                for (int i = 18; i < from; i++) {
+                    if (boardPoints[i] < 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
     }
 
     private List<PointMakeOption> computePointMakeOptions() {
@@ -795,6 +1286,58 @@ public class BackgammonEngine {
         return player == Player.WHITE ? whiteBar : blackBar;
     }
 
+    public sealed interface MatchEvent permits TurnRollEvent, DoubleOfferEvent, DoubleResponseEvent, GameWinEvent {
+    }
+
+    public record TurnRollEvent(Player player, int die1, int die2, List<MoveOption> moves) implements MatchEvent {
+    }
+
+    public record DoubleOfferEvent(Player player, int newCubeValue) implements MatchEvent {
+    }
+
+    public record DoubleResponseEvent(Player player, boolean accepted) implements MatchEvent {
+    }
+
+    public record GameWinEvent(Player winner, int pointsAwarded, boolean wonMatch) implements MatchEvent {
+    }
+
+    public record MatchGameRecord(
+            int gameNumber,
+            int startWhiteScore,
+            int startBlackScore,
+            List<MatchEvent> events
+    ) {
+    }
+
+    private record CombinedChoice(boolean firstHits, List<MoveOption> moves) {
+    }
+
+    public record CompletedTurn(
+            int gameNumber,
+            int turnNumber,
+            Player player,
+            List<Integer> dice,
+            BoardSnapshot startBoard,
+            List<MoveOption> playedMoves,
+            BoardSnapshot endBoard
+    ) {
+    }
+
+    private record PreConfirmSnapshot(
+            CompletedTurn completedTurn,
+            int whiteScore,
+            int blackScore,
+            GameStatus preConfirmStatus,
+            Player winner,
+            Player gameWinner,
+            int cubeValue,
+            Player cubeOwner,
+            boolean crawfordGame,
+            boolean crawfordUsed,
+            int preConfirmEventCount
+    ) {
+    }
+
     private record TurnSnapshot(
             int[] points,
             int whiteBar,
@@ -803,7 +1346,8 @@ public class BackgammonEngine {
             int blackBorneOff,
             List<Integer> remainingDice,
             GameStatus status,
-            String lastMessage
+            String lastMessage,
+            int playedMovesCount
     ) {
     }
 }

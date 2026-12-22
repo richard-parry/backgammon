@@ -32,6 +32,10 @@ public record GameState(
         Player gameWinner,
         List<PointMakeOption> pointMakeOptions,
         boolean canUndo,
-        boolean canConfirm
+        boolean canConfirm,
+        boolean matchStarted,
+        boolean canRedoTurn,
+        List<CombinedMoveOption> combinedMoveOptions,
+        List<ResignOption> resignOptions
 ) {
 }

@@ -1,5 +1,6 @@
 package com.backgammon.logging;
 
+import com.backgammon.analysis.AnalysisModels.MoveAnalysisResponse;
 import com.backgammon.model.ClientErrorReport;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.GameState;
@@ -38,6 +39,7 @@ public class MatchLogger {
 
     private final Path gamesDir;
     private final ConcurrentHashMap<String, Path> matchLogFiles = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Path> matchMatFiles = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Object> fileLocks = new ConcurrentHashMap<>();
     private final Set<Throwable> loggedExceptions =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
@@ -73,6 +75,38 @@ public class MatchLogger {
             return Optional.empty();
         }
         return Optional.ofNullable(matchLogFiles.get(gameId));
+    }
+
+    public Optional<Path> getMatchMatPath(String gameId) {
+        if (gameId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(matchMatFiles.get(gameId));
+    }
+
+    public Path writeMatchMat(String gameId, String fileName, String matContent) {
+        Path file = gamesDir.resolve(fileName);
+        matchMatFiles.put(gameId, file);
+        Object lock = fileLocks.computeIfAbsent(file.toString(), k -> new Object());
+        synchronized (lock) {
+            try {
+                Path parent = file.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                Files.writeString(
+                        file,
+                        matContent,
+                        StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING,
+                        StandardOpenOption.WRITE
+                );
+            } catch (IOException ioEx) {
+                log.error("Failed to write Jellyfish .mat file to {}", file, ioEx);
+            }
+        }
+        return file;
     }
 
     public void logMatchCreated(GameState state) {
@@ -251,6 +285,19 @@ public class MatchLogger {
         append(state.id(), file, line);
     }
 
+    public void logTurnRedo(GameState state) {
+        Path file = getOrCreateMatchLogPath(state.id());
+        String diceStr = state.dice().size() >= 2
+                ? state.dice().get(0) + "-" + state.dice().get(1)
+                : String.valueOf(state.dice());
+        String line = formatLine("REDO_TURN",
+                "game=" + state.gameNumber()
+                        + " player=" + state.currentTurn()
+                        + " dice=" + diceStr
+                        + " remainingDice=" + state.remainingDice());
+        append(state.id(), file, line);
+    }
+
     public void logTurnConfirmed(GameState before, GameState after, boolean isCpu) {
         Path file = getOrCreateMatchLogPath(after.id());
         Player player = before.currentTurn();
@@ -306,6 +353,30 @@ public class MatchLogger {
         logGameOrMatchEndIfApplicable(after);
     }
 
+    public void logResign(GameState before, GameState after, Player resigningPlayer, int points) {
+        Path file = getOrCreateMatchLogPath(after.id());
+        String details = "game=" + after.gameNumber()
+                + " player=" + resigningPlayer
+                + " awardedPoints=" + points
+                + " winner=" + resigningPlayer.opponent()
+                + " score=W:" + after.whiteScore() + "-B:" + after.blackScore();
+        append(after.id(), file, formatLine("RESIGN", details));
+        logGameOrMatchEndIfApplicable(after);
+    }
+
+    public void logResignRejected(GameState state, int offeredPoints, double morePointsProb, String reason) {
+        Path file = getOrCreateMatchLogPath(state.id());
+        String details = String.format(
+                java.util.Locale.ROOT,
+                "game=%d offeredPoints=%d morePointsProb=%.4f reason=\"%s\"",
+                state.gameNumber(),
+                offeredPoints,
+                morePointsProb,
+                safe(reason)
+        );
+        append(state.id(), file, formatLine("RESIGN_REJECTED", details));
+    }
+
     public void logNextGame(GameState state) {
         Path file = getOrCreateMatchLogPath(state.id());
         String line = formatLine("NEXT_GAME",
@@ -322,6 +393,33 @@ public class MatchLogger {
                         + " cpuLevel=" + state.cpuLevel()
                         + " matchLength=" + state.matchLength());
         append(state.id(), file, line);
+    }
+
+    public void logMoveAnalysis(MoveAnalysisResponse analysis) {
+        if (analysis == null || analysis.gameId() == null) {
+            return;
+        }
+        Path file = getOrCreateMatchLogPath(analysis.gameId());
+        String diceStr = analysis.dice().size() >= 2
+                ? analysis.dice().get(0) + "-" + analysis.dice().get(1)
+                : String.valueOf(analysis.dice());
+        String details = String.format(
+                java.util.Locale.ROOT,
+                "game=%d turn=%d player=%s dice=%s played=\"%s\" best=\"%s\" equityLoss=%.4f level=%s plies=%d engine=\"%s\" durationMs=%d",
+                analysis.gameNumber(),
+                analysis.turnNumber(),
+                analysis.player(),
+                diceStr,
+                analysis.playedMove().notation(),
+                analysis.bestMove().notation(),
+                analysis.equityLoss(),
+                analysis.blunderLevel(),
+                analysis.plies(),
+                analysis.engine(),
+                analysis.durationMs()
+        );
+        log.info("ANALYSIS [{}]: {}", analysis.gameId(), details);
+        append(analysis.gameId(), file, formatLine("ANALYSIS", details));
     }
 
     public void logClientError(ClientErrorReport report) {

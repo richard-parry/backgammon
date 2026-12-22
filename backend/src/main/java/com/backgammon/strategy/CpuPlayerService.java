@@ -1,31 +1,31 @@
 package com.backgammon.strategy;
 
+import com.backgammon.gnubg.GnuBgEngine;
+import com.backgammon.gnubg.GnuBgModels.GnuBgEval;
+import com.backgammon.gnubg.GnuBgModels.PositionClass;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.GameState;
+import com.backgammon.model.GameStatus;
 import com.backgammon.model.MoveOption;
 import com.backgammon.model.Player;
 import com.backgammon.strategy.BoardSnapshot.TurnCandidate;
-import com.backgammon.strategy.PositionEvaluator.EvaluationResult;
-import com.backgammon.strategy.StrategyModels.CanonicalMove;
-import com.backgammon.strategy.StrategyModels.LevelProfile;
-import com.backgammon.strategy.StrategyModels.OpeningEntry;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 
 @Service
 public class CpuPlayerService {
 
-    private final StrategyLibrary strategyLibrary;
-    private final PositionEvaluator positionEvaluator;
+    private final GnuBgEngine gnuBgEngine;
 
-    public CpuPlayerService(StrategyLibrary strategyLibrary, PositionEvaluator positionEvaluator) {
-        this.strategyLibrary = strategyLibrary;
-        this.positionEvaluator = positionEvaluator;
+    public CpuPlayerService(GnuBgEngine gnuBgEngine) {
+        this.gnuBgEngine = Objects.requireNonNull(gnuBgEngine, "gnuBgEngine must not be null");
     }
 
     public record CpuTurnPlan(List<MoveOption> moves, String strategyLabel, int candidateCount, long durationMs) {
@@ -34,36 +34,89 @@ public class CpuPlayerService {
         }
     }
 
+    public static final double RESIGN_REJECT_THRESHOLD = 0.10;
+
     public record CpuDoubleDecision(boolean acceptOrOffer, String strategyLabel) {
+    }
+
+    public record CpuResignDecision(boolean accept, double morePointsProbability, String reason) {
+    }
+
+    public CpuResignDecision decideResignResponse(GameState state, int offeredPoints) {
+        int cubeValue = state.cubeValue();
+        int pointsToMatch = Math.max(1, state.matchLength() - state.blackScore());
+        if (offeredPoints >= pointsToMatch || offeredPoints >= cubeValue * 3) {
+            return new CpuResignDecision(true, 0.0, "CPU accepted resignation.");
+        }
+
+        BoardSnapshot board = BoardSnapshot.fromGameState(state);
+        GnuBgEval cpuEval = state.status() == GameStatus.WAITING_FOR_CONFIRM
+                ? gnuBgEngine.evaluatePosition(board, Player.BLACK)
+                : gnuBgEngine.evaluatePosition(board, Player.WHITE).invert();
+        double probMorePoints = offeredPoints < cubeValue * 2
+                ? cpuEval.winGammonProb()
+                : cpuEval.winBackgammonProb();
+
+        String ptWord = offeredPoints == 1 ? " pt" : " pts";
+        if (probMorePoints > RESIGN_REJECT_THRESHOLD) {
+            String pct = String.format(Locale.ROOT, "%.1f%%", probMorePoints * 100.0);
+            String outcome = offeredPoints < cubeValue * 2 ? "gammon or better" : "backgammon";
+            String reason = "CPU rejected resignation for " + offeredPoints + ptWord
+                    + " (" + pct + " chance of winning a " + outcome + ").";
+            return new CpuResignDecision(false, probMorePoints, reason);
+        }
+
+        return new CpuResignDecision(
+                true,
+                probMorePoints,
+                "CPU accepted resignation for " + offeredPoints + ptWord + "."
+        );
+    }
+
+    public Optional<Integer> decideCpuResign(GameState state) {
+        if (state.status() != GameStatus.WAITING_FOR_ROLL
+                || state.currentTurn() != Player.BLACK) {
+            return Optional.empty();
+        }
+        BoardSnapshot board = BoardSnapshot.fromGameState(state);
+        GnuBgEval cpuEval = gnuBgEngine.evaluatePosition(board, Player.BLACK);
+        if (cpuEval.positionClass() != PositionClass.RACE) {
+            return Optional.empty();
+        }
+        if (cpuEval.winProb() > 0.005) {
+            return Optional.empty();
+        }
+        int cube = state.cubeValue();
+        int pointsToMatch = Math.max(1, state.matchLength() - state.whiteScore());
+        if (cpuEval.loseBackgammonProb() > 0.05) {
+            return cpuEval.loseBackgammonProb() >= 0.95
+                    ? Optional.of(Math.min(cube * 3, pointsToMatch))
+                    : Optional.empty();
+        }
+        if (cpuEval.loseGammonProb() > 0.05) {
+            return cpuEval.loseGammonProb() >= 0.95
+                    ? Optional.of(Math.min(cube * 2, pointsToMatch))
+                    : Optional.empty();
+        }
+        return Optional.of(Math.min(cube, pointsToMatch));
     }
 
     public CpuDoubleDecision decideOfferDouble(GameState state, CpuLevel level, Random random) {
         Player player = state.currentTurn();
-        Player opponent = player.opponent();
+        int ownScore = player == Player.WHITE ? state.whiteScore() : state.blackScore();
+        if (state.matchLength() <= 1
+                || state.crawfordGame()
+                || ownScore + state.cubeValue() >= state.matchLength()) {
+            return new CpuDoubleDecision(false, "Existing cube already wins the match");
+        }
         BoardSnapshot board = BoardSnapshot.fromGameState(state);
-        LevelProfile profile = strategyLibrary.getLevelProfile(level);
-
-        if (!positionEvaluator.hasContact(board, player) && profile.useKeithCount()) {
-            int ownKeith = positionEvaluator.computeKeithCount(board, player);
-            int oppKeith = positionEvaluator.computeKeithCount(board, opponent);
-            double ownAdj = ownKeith + (ownKeith / 7.0);
-            boolean shouldDouble = oppKeith >= ownAdj - 4.0;
-            return new CpuDoubleDecision(
-                    shouldDouble,
-                    profile.displayName() + " · Keith Count Double"
-            );
-        }
-
-        EvaluationResult eval = positionEvaluator.evaluate(board, player, level);
-        double score = eval.score();
-        if (profile.blunderNoise() > 0.0) {
-            score += profile.blunderNoise() * 0.5 * random.nextGaussian();
-        }
-        double threshold = level == CpuLevel.BEGINNER ? 55.0 : 38.0;
-        boolean shouldDouble = score >= threshold;
+        GnuBgEval eval = gnuBgEngine.evaluatePosition(board, player);
+        double equity = eval.equity() + sampleDoubleNoise(level, random);
+        // Standard cubeless money-game double window (avoid doubling when "too good" with heavy gammon chances)
+        boolean shouldDouble = equity >= 0.38 && (equity < 1.15 || eval.winGammonProb() < 0.25);
         return new CpuDoubleDecision(
                 shouldDouble,
-                profile.displayName() + " · Strategy Double (" + eval.planDisplayName() + ")"
+                level.displayName() + " · GNU Backgammon Double (" + formatPositionClass(eval.positionClass()) + ")"
         );
     }
 
@@ -74,28 +127,13 @@ public class CpuPlayerService {
         }
         Player responder = doubler.opponent();
         BoardSnapshot board = BoardSnapshot.fromGameState(state);
-        LevelProfile profile = strategyLibrary.getLevelProfile(level);
-
-        if (!positionEvaluator.hasContact(board, responder) && profile.useKeithCount()) {
-            int doublerKeith = positionEvaluator.computeKeithCount(board, doubler);
-            double doublerAdj = doublerKeith + (doublerKeith / 7.0);
-            int responderKeith = positionEvaluator.computeKeithCount(board, responder);
-            boolean take = responderKeith <= doublerAdj - 2.0;
-            return new CpuDoubleDecision(
-                    take,
-                    profile.displayName() + " · Keith Count " + (take ? "Take" : "Drop")
-            );
-        }
-
-        EvaluationResult eval = positionEvaluator.evaluate(board, responder, level);
-        double responderScore = eval.score();
-        if (profile.blunderNoise() > 0.0) {
-            responderScore += profile.blunderNoise() * 0.5 * random.nextGaussian();
-        }
-        boolean take = responderScore >= -55.0;
+        GnuBgEval eval = gnuBgEngine.evaluatePosition(board, responder);
+        double equity = eval.equity() + sampleDoubleNoise(level, random);
+        // Standard cubeless take point (~25% win chance / -0.50 equity)
+        boolean take = equity >= -0.50;
         return new CpuDoubleDecision(
                 take,
-                profile.displayName() + " · " + eval.planDisplayName() + (take ? " (Take)" : " (Drop)")
+                level.displayName() + " · GNU Backgammon " + (take ? "Take" : "Drop")
         );
     }
 
@@ -110,58 +148,46 @@ public class CpuPlayerService {
             return new CpuTurnPlan(List.of(), "No legal moves", 0, elapsedMs);
         }
 
-        LevelProfile profile = strategyLibrary.getLevelProfile(level);
+        return planTurnWithGnuBg(player, candidates, level, random, startNanos);
+    }
 
-        // 1. Check opening book on fresh turn from initial formation
-        if (profile.useOpeningBook()
-                && board.isInitialFormationFor(player)
-                && isFreshTurn(state)) {
-            boolean useBook = profile.openingBookProbability() >= 1.0
-                    || random.nextDouble() < profile.openingBookProbability();
-            if (useBook) {
-                int d1 = state.dice().get(0);
-                int d2 = state.dice().get(1);
-                Optional<CpuTurnPlan> bookPlan = tryMatchOpeningBook(board, player, d1, d2, state.remainingDice(), candidates);
-                if (bookPlan.isPresent()) {
-                    long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-                    CpuTurnPlan matched = bookPlan.get();
-                    return new CpuTurnPlan(matched.moves(), matched.strategyLabel(), candidates.size(), elapsedMs);
-                }
-            }
-        }
-
-        // 2. 1-ply evaluation of all legal turn candidates
+    private CpuTurnPlan planTurnWithGnuBg(
+            Player player,
+            List<TurnCandidate> candidates,
+            CpuLevel level,
+            Random random,
+            long startNanos
+    ) {
         List<ScoredCandidate> scored = new ArrayList<>(candidates.size());
         for (TurnCandidate candidate : candidates) {
-            EvaluationResult eval = positionEvaluator.evaluate(candidate.resultingBoard(), player, level);
-            scored.add(new ScoredCandidate(candidate, eval.score(), eval.planKey(), eval.planDisplayName()));
+            GnuBgEval eval = gnuBgEngine.evaluateAfterMove(candidate.resultingBoard(), player);
+            scored.add(new ScoredCandidate(candidate, eval.equity(), formatPositionClass(eval.positionClass())));
         }
         scored.sort(Comparator.comparingDouble(ScoredCandidate::score).reversed());
 
-        // 3. Optional 2-ply expectiminimax lookahead for EXPERT level
-        if (profile.searchDepth() >= 2 && scored.size() > 1) {
-            int limit = Math.min(profile.topCandidatesForLookahead(), scored.size());
+        boolean usedOnePly = false;
+        if (level == CpuLevel.EXPERT && scored.size() > 1) {
+            usedOnePly = true;
+            int limit = Math.min(8, scored.size());
             List<ScoredCandidate> refined = new ArrayList<>(limit);
             for (int i = 0; i < limit; i++) {
                 ScoredCandidate sc = scored.get(i);
-                double lookaheadScore = sc.score() >= PositionEvaluator.WIN_SCORE * 0.9
-                        ? sc.score()
-                        : evaluateExpectiminimax(sc.candidate().resultingBoard(), player, level);
-                refined.add(new ScoredCandidate(sc.candidate(), lookaheadScore, sc.planKey(), sc.planDisplayName()));
+                GnuBgEval eval1Ply = gnuBgEngine.evaluateAfterMove1Ply(sc.candidate().resultingBoard(), player);
+                refined.add(new ScoredCandidate(sc.candidate(), eval1Ply.equity(), formatPositionClass(eval1Ply.positionClass())));
             }
             refined.sort(Comparator.comparingDouble(ScoredCandidate::score).reversed());
             scored = refined;
         }
 
-        // 4. Difficulty noise to model inaccuracies at lower CPU levels
+        double noiseSigma = gnuBgEquityNoise(level);
         ScoredCandidate chosen;
-        if (profile.blunderNoise() > 0.0 && scored.size() > 1) {
+        if (noiseSigma > 0.0 && scored.size() > 1) {
             chosen = scored.get(0);
             double bestNoisy = Double.NEGATIVE_INFINITY;
             for (ScoredCandidate sc : scored) {
-                double noisy = sc.score() >= PositionEvaluator.WIN_SCORE * 0.9
-                        ? sc.score()
-                        : sc.score() + (random.nextGaussian() * profile.blunderNoise());
+                double noisy = sc.candidate().resultingBoard().getBorneOff(player) == BoardSnapshot.CHECKERS_PER_PLAYER
+                        ? sc.score() + 10.0
+                        : sc.score() + (random.nextGaussian() * noiseSigma);
                 if (noisy > bestNoisy) {
                     bestNoisy = noisy;
                     chosen = sc;
@@ -171,133 +197,41 @@ public class CpuPlayerService {
             chosen = scored.get(0);
         }
 
-        String label = formatStrategyLabel(profile, chosen.planKey(), chosen.planDisplayName());
+        String plyLabel = usedOnePly ? "1-ply" : "0-ply";
+        String label = level.displayName() + " · GNU Backgammon (" + plyLabel + ", " + chosen.positionClassLabel() + ")";
         long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
         return new CpuTurnPlan(chosen.candidate().moves(), label, candidates.size(), elapsedMs);
     }
 
-    private double evaluateExpectiminimax(BoardSnapshot afterOwnMove, Player player, CpuLevel level) {
-        Player opponent = player.opponent();
-        double expectedScore = 0.0;
-
-        for (int r1 = 1; r1 <= 6; r1++) {
-            for (int r2 = r1; r2 <= 6; r2++) {
-                double weight = (r1 == r2) ? (1.0 / 36.0) : (2.0 / 36.0);
-                List<Integer> oppDice = (r1 == r2)
-                        ? List.of(r1, r1, r1, r1)
-                        : List.of(r1, r2);
-
-                List<TurnCandidate> oppTurns = afterOwnMove.generateLegalTurns(opponent, oppDice);
-                double worstForPlayer;
-                if (oppTurns.isEmpty()) {
-                    worstForPlayer = positionEvaluator.evaluate(afterOwnMove, player, level).score();
-                } else {
-                    worstForPlayer = Double.POSITIVE_INFINITY;
-                    for (TurnCandidate oppTurn : oppTurns) {
-                        double val = positionEvaluator.evaluate(oppTurn.resultingBoard(), player, level).score();
-                        if (val < worstForPlayer) {
-                            worstForPlayer = val;
-                        }
-                    }
-                }
-                expectedScore += weight * worstForPlayer;
-            }
-        }
-        return expectedScore;
+    private static double gnuBgEquityNoise(CpuLevel level) {
+        return switch (level) {
+            case BEGINNER -> 0.22;
+            case INTERMEDIATE -> 0.06;
+            case ADVANCED, EXPERT -> 0.0;
+        };
     }
 
-    private Optional<CpuTurnPlan> tryMatchOpeningBook(
-            BoardSnapshot board,
-            Player player,
-            int d1,
-            int d2,
-            List<Integer> remainingDice,
-            List<TurnCandidate> candidates
-    ) {
-        Optional<OpeningEntry> entryOpt = strategyLibrary.getOpeningEntry(d1, d2);
-        if (entryOpt.isEmpty()) {
-            return Optional.empty();
-        }
-        OpeningEntry entry = entryOpt.get();
-        List<List<CanonicalMove>> sequences = new ArrayList<>();
-        if (entry.primary() != null) {
-            sequences.add(entry.primary());
-        }
-        if (entry.alternatives() != null) {
-            sequences.addAll(entry.alternatives());
-        }
-
-        for (List<CanonicalMove> seq : sequences) {
-            Optional<List<MoveOption>> resolved = resolveCanonicalSequence(board, player, remainingDice, seq, candidates);
-            if (resolved.isPresent()) {
-                String key = StrategyLibrary.openingKey(d1, d2);
-                String label = "Opening Book: " + entry.name() + " (" + key + ")";
-                return Optional.of(new CpuTurnPlan(resolved.get(), label));
-            }
-        }
-        return Optional.empty();
+    private static double sampleDoubleNoise(CpuLevel level, Random random) {
+        return switch (level) {
+            case BEGINNER -> random.nextGaussian() * 0.25;
+            case INTERMEDIATE -> random.nextGaussian() * 0.10;
+            case ADVANCED, EXPERT -> 0.0;
+        };
     }
 
-    private Optional<List<MoveOption>> resolveCanonicalSequence(
-            BoardSnapshot startBoard,
-            Player player,
-            List<Integer> remainingDice,
-            List<CanonicalMove> canonicalMoves,
-            List<TurnCandidate> candidates
-    ) {
-        BoardSnapshot sim = startBoard.copy();
-        List<Integer> diceLeft = new ArrayList<>(remainingDice);
-        List<MoveOption> resolved = new ArrayList<>(canonicalMoves.size());
-
-        for (CanonicalMove cm : canonicalMoves) {
-            int fromIdx = BoardSnapshot.fromCanonical(player, cm.from());
-            int toIdx = BoardSnapshot.fromCanonical(player, cm.to());
-            List<MoveOption> legal = sim.computeLegalMoves(player, diceLeft);
-            Optional<MoveOption> matched = legal.stream()
-                    .filter(m -> m.fromPoint() == fromIdx && m.toPoint() == toIdx)
-                    .findFirst();
-            if (matched.isEmpty()) {
-                return Optional.empty();
-            }
-            MoveOption move = matched.get();
-            sim.applyMove(player, move);
-            diceLeft.remove(Integer.valueOf(move.dieUsed()));
-            resolved.add(move);
-        }
-
-        // Confirm the resulting position is among the valid maximal-dice turn candidates
-        boolean validCandidate = candidates.stream().anyMatch(c -> c.resultingBoard().matches(sim));
-        if (!validCandidate) {
-            return Optional.empty();
-        }
-        return Optional.of(List.copyOf(resolved));
-    }
-
-    private boolean isFreshTurn(GameState state) {
-        if (state.dice().size() != 2) {
-            return false;
-        }
-        int d1 = state.dice().get(0);
-        int d2 = state.dice().get(1);
-        int expectedRemaining = (d1 == d2) ? 4 : 2;
-        return state.remainingDice().size() == expectedRemaining;
-    }
-
-    private String formatStrategyLabel(LevelProfile profile, String planKey, String planDisplayName) {
-        String suffix = "";
-        if (profile.searchDepth() >= 2) {
-            suffix = " (2-ply)";
-        } else if (profile.useKeithCount() && "RUNNING".equals(planKey)) {
-            suffix = " (Keith Count)";
-        }
-        return profile.displayName() + " · " + planDisplayName + suffix;
+    private static String formatPositionClass(PositionClass pc) {
+        return switch (pc) {
+            case OVER -> "Over";
+            case RACE -> "Race";
+            case CRASHED -> "Crashed";
+            case CONTACT -> "Contact";
+        };
     }
 
     private record ScoredCandidate(
             TurnCandidate candidate,
             double score,
-            String planKey,
-            String planDisplayName
+            String positionClassLabel
     ) {
     }
 }

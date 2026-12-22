@@ -1,0 +1,15 @@
+GNU Backgammon Neural Network Engine Attribution
+===================================================
+
+1. gnubg.wd & Evaluation Port
+   The binary neural network weights file (gnubg.wd) and the Java port of the
+   neural network evaluation and input feature extraction logic in package
+   com.backgammon.gnubg are derived from GNU Backgammon (https://www.gnu.org/software/gnubg/).
+   GNU Backgammon is free software distributed under the GNU General Public License,
+   version 3 or later (GPLv3+).
+
+2. Move Analysis, Blunder Detection & AI Coaching Concepts
+   The blunder classification thresholds, structured feature extraction/comparison,
+   coaching prompt design, and analysis panel UX in package com.backgammon.analysis
+   and AnalysisPanel.tsx are modeled after backgammon-teacher
+   (https://github.com/yairwein/backgammon-teacher).

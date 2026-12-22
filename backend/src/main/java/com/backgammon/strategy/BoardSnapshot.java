@@ -16,7 +16,7 @@ import java.util.Set;
 
 /**
  * Lightweight mutable/copyable snapshot of a Backgammon board used for
- * legal turn generation and heuristic evaluation without mutating the live engine.
+ * legal turn generation and position evaluation without mutating the live engine.
  */
 public final class BoardSnapshot {
 
@@ -86,25 +86,6 @@ public final class BoardSnapshot {
     public int oppCountAtCanonical(Player player, int canonicalPoint) {
         int val = points[fromCanonical(player, canonicalPoint)];
         return player == Player.WHITE ? Math.max(0, -val) : Math.max(0, val);
-    }
-
-    public boolean isInitialFormationFor(Player player) {
-        if (getBarCount(player) != 0 || getBorneOff(player) != 0) {
-            return false;
-        }
-        for (int cp = 1; cp <= BOARD_SIZE; cp++) {
-            int expected = switch (cp) {
-                case 24 -> 2;
-                case 13 -> 5;
-                case 8 -> 3;
-                case 6 -> 5;
-                default -> 0;
-            };
-            if (ownCountAtCanonical(player, cp) != expected) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public BoardKey toBoardKey() {

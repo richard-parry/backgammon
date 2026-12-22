@@ -171,16 +171,6 @@ class GameControllerTest {
     }
 
     @Test
-    void strategiesEndpointReturnsLoadedCatalog() throws Exception {
-        mockMvc.perform(get("/api/strategies"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.metadata.title").exists())
-                .andExpect(jsonPath("$.openingBook['3-1']").exists())
-                .andExpect(jsonPath("$.gamePlans.RUNNING").exists())
-                .andExpect(jsonPath("$.levels.EXPERT").exists());
-    }
-
-    @Test
     void multiPointMatchDoublingAndNextGameLifecycle() throws Exception {
         String createBody = objectMapper.writeValueAsString(
                 java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 5)
@@ -201,8 +191,28 @@ class GameControllerTest {
         mockMvc.perform(post("/api/games/{id}/double", gameId))
                 .andExpect(status().isBadRequest());
 
-        // Complete opening turn so doubling is enabled
+        // Before opening roll, matchLength can be changed
+        String preStartBody = objectMapper.writeValueAsString(
+                java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 7)
+        );
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/games/{id}/settings", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(preStartBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matchLength").value(7));
+
+        // Complete opening turn so doubling is enabled and matchLength is locked
         completeWhiteTurn(gameId);
+
+        // Changing matchLength after the match has started is rejected
+        String midMatchBody = objectMapper.writeValueAsString(
+                java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 3)
+        );
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/games/{id}/settings", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(midMatchBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Match length cannot be changed after a match has started."));
 
         // Offer double (Black) and accept (White)
         mockMvc.perform(post("/api/games/{id}/double", gameId))
@@ -218,16 +228,6 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.cubeValue").value(2))
                 .andExpect(jsonPath("$.cubeOwner").value("WHITE"))
                 .andExpect(jsonPath("$.canDouble").value(false));
-
-        // Update matchLength to 7 via settings endpoint
-        String settingsBody = objectMapper.writeValueAsString(
-                java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 7)
-        );
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/games/{id}/settings", gameId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(settingsBody))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.matchLength").value(7));
 
         // Decline test on fresh 5-pt match after opening turn
         MvcResult freshCreated = mockMvc.perform(post("/api/games")
@@ -400,6 +400,210 @@ class GameControllerTest {
         assertThat(logContent).contains("[HTTP_OUT]");
         assertThat(logContent).contains("[CLIENT_ERROR]");
         assertThat(logContent).contains("Proxy connection reset");
+    }
+
+    @Test
+    void analyzeAndExplainEndpointsWorkAfterConfirmedHumanTurnAndLogAnalysis() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/games"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asText();
+
+        // No analysis available before first completed turn
+        mockMvc.perform(get("/api/games/{id}/analysis/latest", gameId))
+                .andExpect(status().isNoContent());
+
+        completeWhiteTurn(gameId);
+
+        MvcResult analyzed = mockMvc.perform(post("/api/games/{id}/analyze", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"blunderThreshold\": 0.08, \"plies\": 0, \"includeExplanation\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.engine").value("GNU Backgammon Neural Net"))
+                .andExpect(jsonPath("$.bestMove.notation").exists())
+                .andExpect(jsonPath("$.playedMove.notation").exists())
+                .andExpect(jsonPath("$.topMoves").isArray())
+                .andExpect(jsonPath("$.explanation.summary").exists())
+                .andExpect(jsonPath("$.explanation.simple.race").exists())
+                .andExpect(jsonPath("$.explanation.simple.board").exists())
+                .andExpect(jsonPath("$.explanation.simple.threat").exists())
+                .andReturn();
+
+        JsonNode analysisJson = objectMapper.readTree(analyzed.getResponse().getContentAsString());
+        assertThat(analysisJson.get("topMoves").size()).isGreaterThanOrEqualTo(1);
+
+        // Latest analysis endpoint now returns 200 OK
+        mockMvc.perform(get("/api/games/{id}/analysis/latest", gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gameId").value(gameId));
+
+        // Explain endpoint returns structured coaching explanation
+        mockMvc.perform(post("/api/games/{id}/explain", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary").isNotEmpty())
+                .andExpect(jsonPath("$.provider").value("gnubg-coach"));
+
+        java.nio.file.Path logPath = matchLogger.getMatchLogPath(gameId).orElseThrow();
+        String logContent = java.nio.file.Files.readString(logPath);
+        assertThat(logContent).contains("[ANALYSIS]");
+
+        // Redo last confirmed human turn restores White's turn and logs [REDO_TURN]
+        mockMvc.perform(post("/api/games/{id}/redo-turn", gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentTurn").value("WHITE"))
+                .andExpect(jsonPath("$.status").value("WAITING_FOR_MOVE"))
+                .andExpect(jsonPath("$.canRedoTurn").value(false));
+
+        String logAfterRedo = java.nio.file.Files.readString(logPath);
+        assertThat(logAfterRedo).contains("[REDO_TURN]");
+    }
+
+    @Test
+    void resignAndExportMatEndpointsWorkEndToEnd() throws Exception {
+        String createBody = objectMapper.writeValueAsString(
+                java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 5)
+        );
+        MvcResult created = mockMvc.perform(post("/api/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resignOptions").isArray())
+                .andExpect(jsonPath("$.resignOptions[0].points").value(1))
+                .andReturn();
+        String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asText();
+
+        completeWhiteTurn(gameId);
+
+        // Black resigns for 1 point -> White wins Game 1 (1-0)
+        mockMvc.perform(post("/api/games/{id}/resign", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"points\": 1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("GAME_OVER"))
+                .andExpect(jsonPath("$.gameWinner").value("WHITE"))
+                .andExpect(jsonPath("$.whiteScore").value(1));
+
+        // Export Jellyfish .mat file
+        MvcResult exported = mockMvc.perform(get("/api/games/{id}/export/mat", gameId))
+                .andExpect(status().isOk())
+                .andReturn();
+        String disposition = exported.getResponse().getHeader("Content-Disposition");
+        assertThat(disposition).isNotNull().contains(".mat");
+        String matBody = exported.getResponse().getContentAsString();
+        assertThat(matBody).contains("5 point match");
+        assertThat(matBody).contains(" Game 1");
+        assertThat(matBody).contains("Wins 1 point");
+    }
+
+    @Test
+    void onePlayerResignRejectsSingleWithHighGammonChanceAndAcceptsMatchResign() throws Exception {
+        String createBody = objectMapper.writeValueAsString(
+                java.util.Map.of("gameMode", "ONE_PLAYER", "cpuLevel", "EXPERT", "matchLength", 7)
+        );
+        MvcResult created = mockMvc.perform(post("/api/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asText();
+
+        // Opening board: Black has >10% gammon chance in a 7-point match -> CPU rejects 1-pt resign
+        MvcResult rejected = mockMvc.perform(post("/api/games/{id}/resign", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"points\": 1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_FOR_ROLL"))
+                .andExpect(jsonPath("$.blackScore").value(0))
+                .andReturn();
+        String msg = objectMapper.readTree(rejected.getResponse().getContentAsString())
+                .get("lastMessage").asText();
+        assertThat(msg).contains("CPU rejected resignation");
+
+        java.nio.file.Path logPath = matchLogger.getMatchLogPath(gameId).orElseThrow();
+        assertThat(java.nio.file.Files.readString(logPath)).contains("[RESIGN_REJECTED]");
+
+        // Offering the full match (7 pts) is always accepted
+        mockMvc.perform(post("/api/games/{id}/resign", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"points\": 7}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FINISHED"))
+                .andExpect(jsonPath("$.winner").value("BLACK"))
+                .andExpect(jsonPath("$.blackScore").value(7));
+    }
+
+    @Test
+    void suggestEndpointReturnsRecommendationBeforePlayerMoves() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/games"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asText();
+
+        // Before rolling dice, suggest returns 400
+        mockMvc.perform(post("/api/games/{id}/suggest", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plies\": 0}"))
+                .andExpect(status().isBadRequest());
+
+        // After rolling dice, suggest returns the top recommendation and reasons
+        mockMvc.perform(post("/api/games/{id}/roll", gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_FOR_MOVE"));
+
+        mockMvc.perform(post("/api/games/{id}/suggest", gameId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plies\": 0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bestMove.notation").isNotEmpty())
+                .andExpect(jsonPath("$.topMoves").isArray())
+                .andExpect(jsonPath("$.summary").isNotEmpty())
+                .andExpect(jsonPath("$.reasons").isArray())
+                .andExpect(jsonPath("$.hints").isArray())
+                .andExpect(jsonPath("$.hints[0]").isNotEmpty());
+    }
+
+    @Test
+    void suggestDoubleEndpointReturnsTakePassHintsWhenDoublePending() throws Exception {
+        String createBody = objectMapper.writeValueAsString(
+                java.util.Map.of("gameMode", "TWO_PLAYER", "cpuLevel", "INTERMEDIATE", "matchLength", 5)
+        );
+        MvcResult created = mockMvc.perform(post("/api/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String gameId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asText();
+
+        // No double pending -> 400
+        mockMvc.perform(post("/api/games/{id}/suggest-double", gameId))
+                .andExpect(status().isBadRequest());
+
+        completeWhiteTurn(gameId);
+
+        // Black offers a double -> White must respond
+        mockMvc.perform(post("/api/games/{id}/double", gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_FOR_DOUBLE_RESPONSE"));
+
+        mockMvc.perform(post("/api/games/{id}/suggest-double", gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responder").value("WHITE"))
+                .andExpect(jsonPath("$.offeredBy").value("BLACK"))
+                .andExpect(jsonPath("$.currentCubeValue").value(1))
+                .andExpect(jsonPath("$.proposedCubeValue").value(2))
+                .andExpect(jsonPath("$.recommendedTake").isBoolean())
+                .andExpect(jsonPath("$.hints").isArray())
+                .andExpect(jsonPath("$.hints[0]").isNotEmpty())
+                .andExpect(jsonPath("$.reasons").isArray())
+                .andExpect(jsonPath("$.reasons[0]").isNotEmpty())
+                .andExpect(jsonPath("$.summary").isNotEmpty());
     }
 
     private void completeWhiteTurn(String gameId) throws Exception {

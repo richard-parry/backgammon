@@ -1,6 +1,7 @@
 package com.backgammon.strategy;
 
 import com.backgammon.engine.BackgammonEngine;
+import com.backgammon.gnubg.GnuBgEngine;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.GameMode;
 import com.backgammon.model.GameState;
@@ -9,7 +10,6 @@ import com.backgammon.model.MoveOption;
 import com.backgammon.model.MoveRequest;
 import com.backgammon.model.Player;
 import com.backgammon.strategy.CpuPlayerService.CpuTurnPlan;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -20,85 +20,38 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StrategyAndCpuTest {
 
-    private StrategyLibrary strategyLibrary;
-    private PositionEvaluator positionEvaluator;
+    private static final GnuBgEngine GNU_BG_ENGINE = new GnuBgEngine();
+
     private CpuPlayerService cpuPlayerService;
 
     @BeforeEach
     void setUp() {
-        strategyLibrary = new StrategyLibrary(new ObjectMapper());
-        positionEvaluator = new PositionEvaluator(strategyLibrary);
-        cpuPlayerService = new CpuPlayerService(strategyLibrary, positionEvaluator);
+        cpuPlayerService = new CpuPlayerService(GNU_BG_ENGINE);
     }
 
     @Test
-    void strategyLibraryLoadsAllOpeningsPlansAndLevels() {
-        var catalog = strategyLibrary.getCatalog();
-        assertThat(catalog.metadata().sources()).isNotEmpty();
-        assertThat(catalog.openingBook()).hasSize(21); // 15 non-doubles + 6 doubles
-        assertThat(catalog.openingBook()).containsKeys(
-                "3-1", "6-1", "4-2", "5-3", "6-5", "6-4", "6-3", "6-2",
-                "5-4", "5-2", "5-1", "4-3", "4-1", "3-2", "2-1",
-                "6-6", "5-5", "4-4", "3-3", "2-2", "1-1"
-        );
-        assertThat(catalog.gamePlans()).containsKeys(
-                "RUNNING", "PRIMING", "BLITZ", "HOLDING", "BACK_GAME"
-        );
-        assertThat(catalog.levels()).containsKeys(
-                "BEGINNER", "INTERMEDIATE", "ADVANCED", "EXPERT"
-        );
-    }
-
-    @Test
-    void openingBookPlays31And61ForBlackAtAdvancedAndExpert() {
+    void gnuBgPlaysStandardOpeningRolls31And61ForBlackAtAdvancedAndExpert() {
         for (CpuLevel level : List.of(CpuLevel.ADVANCED, CpuLevel.EXPERT)) {
             GameState state31 = createBlackStateWithRoll(3, 1);
             CpuTurnPlan plan31 = cpuPlayerService.planTurn(state31, level, new Random(42));
-            assertThat(plan31.strategyLabel()).contains("Opening Book");
-            assertThat(plan31.strategyLabel()).contains("3-1");
+            assertThat(plan31.strategyLabel()).contains("GNU Backgammon");
+            assertThat(plan31.strategyLabel()).doesNotContain("Opening Book");
             // Canonical 8/5, 6/5 -> Black indices 16->19, 18->19
-            assertThat(plan31.moves()).containsExactly(
+            assertThat(plan31.moves()).containsExactlyInAnyOrder(
                     new MoveOption(16, 19, 3),
                     new MoveOption(18, 19, 1)
             );
 
             GameState state61 = createBlackStateWithRoll(6, 1);
             CpuTurnPlan plan61 = cpuPlayerService.planTurn(state61, level, new Random(42));
-            assertThat(plan61.strategyLabel()).contains("Opening Book");
-            assertThat(plan61.strategyLabel()).contains("6-1");
+            assertThat(plan61.strategyLabel()).contains("GNU Backgammon");
+            assertThat(plan61.strategyLabel()).doesNotContain("Opening Book");
             // Canonical 13/7, 8/7 -> Black indices 11->17, 16->17
-            assertThat(plan61.moves()).containsExactly(
+            assertThat(plan61.moves()).containsExactlyInAnyOrder(
                     new MoveOption(11, 17, 6),
                     new MoveOption(16, 17, 1)
             );
         }
-    }
-
-    @Test
-    void positionEvaluatorClassifiesRunningAndComputesKeithCount() {
-        int[] points = new int[24];
-        // White in home board (indices 0..5), Black in home board (indices 18..23): no contact
-        points[0] = 3;  // White 1-pt: 3 checkers -> +4 Keith penalty
-        points[1] = 2;  // White 2-pt: 2 checkers -> +1 Keith penalty
-        points[2] = 4;  // White 3-pt: 4 checkers -> +1 Keith penalty
-        points[3] = 2;  // White 4-pt: occupied (0 gap)
-        points[4] = 0;  // White 5-pt: empty -> +1 Keith penalty
-        points[5] = 4;  // White 6-pt: occupied (0 gap)
-
-        points[18] = -5;
-        points[19] = -5;
-        points[20] = -5;
-
-        BoardSnapshot board = new BoardSnapshot(points, 0, 0, 0, 0);
-
-        assertThat(positionEvaluator.hasContact(board, Player.WHITE)).isFalse();
-        assertThat(positionEvaluator.classifyGamePlan(board, Player.WHITE)).isEqualTo("RUNNING");
-
-        int expectedRawPips = 3 * 1 + 2 * 2 + 4 * 3 + 2 * 4 + 4 * 6; // 3 + 4 + 12 + 8 + 24 = 51
-        int expectedPenalty = 4 + 1 + 1 + 1; // 7
-        assertThat(positionEvaluator.computePipCount(board, Player.WHITE)).isEqualTo(expectedRawPips);
-        assertThat(positionEvaluator.computeKeithWastagePenalty(board, Player.WHITE)).isEqualTo(expectedPenalty);
-        assertThat(positionEvaluator.computeKeithCount(board, Player.WHITE)).isEqualTo(expectedRawPips + expectedPenalty);
     }
 
     @Test
@@ -129,7 +82,7 @@ class StrategyAndCpuTest {
                     List.of(new MoveOption(MoveRequest.BAR, 1, 2), new MoveOption(MoveRequest.BAR, 4, 5)),
                     null, "test", GameMode.ONE_PLAYER, level, null,
                     Player.BLACK, 1, 0, 0, 1, 1, null, null, false, false, null,
-                    List.of(), false, false
+                    List.of(), false, false, true, false, List.of(), List.of()
             );
             CpuTurnPlan barPlan = cpuPlayerService.planTurn(barState, level, rng);
             assertThat(barPlan.moves()).isNotEmpty();
@@ -150,7 +103,7 @@ class StrategyAndCpuTest {
                     new BoardSnapshot(bearOffPoints, 0, 0, 0, 10).computeLegalMoves(Player.BLACK, List.of(4, 2)),
                     null, "test", GameMode.ONE_PLAYER, level, null,
                     Player.BLACK, 1, 0, 0, 1, 1, null, null, false, false, null,
-                    List.of(), false, false
+                    List.of(), false, false, true, false, List.of(), List.of()
             );
             CpuTurnPlan bearOffPlan = cpuPlayerService.planTurn(bearOffState, level, rng);
             assertThat(bearOffPlan.moves()).isNotEmpty();
@@ -192,12 +145,12 @@ class StrategyAndCpuTest {
                 null,
                 Player.BLACK,
                 1, 0, 0, 1, 1, null, null, false, false, null,
-                List.of(), false, false
+                List.of(), false, false, true, false, List.of(), List.of()
         );
     }
 
     @Test
-    void cpuDoublingDecisionsFollowKeithCountInNonContactRaces() {
+    void cpuDoublingDecisionsUseGnuBgInNonContactRaces() {
         // Strong lead for Black (1 checker on 1-pt = 1 pip) vs White (5 checkers on 6-pt = 30 pips)
         int[] strongLeadPoints = new int[24];
         strongLeadPoints[23] = -1; // Black 1-pt (canonical 1)
@@ -208,11 +161,11 @@ class StrategyAndCpuTest {
                 List.of(), List.of(), List.of(),
                 null, "test", GameMode.ONE_PLAYER, CpuLevel.ADVANCED, null,
                 null, 5, 0, 0, 1, 1, null, null, false, true, null,
-                List.of(), false, false
+                List.of(), false, false, true, false, List.of(), List.of()
         );
         var offer = cpuPlayerService.decideOfferDouble(strongLeadState, CpuLevel.ADVANCED, new Random(1));
         assertThat(offer.acceptOrOffer()).isTrue();
-        assertThat(offer.strategyLabel()).contains("Keith Count");
+        assertThat(offer.strategyLabel()).contains("GNU Backgammon Double");
 
         // Hopeless race for Black when White offers a double -> Drop
         int[] hopelessPoints = new int[24];
@@ -224,7 +177,7 @@ class StrategyAndCpuTest {
                 List.of(), List.of(), List.of(),
                 null, "test", GameMode.ONE_PLAYER, CpuLevel.ADVANCED, null,
                 null, 5, 0, 0, 1, 1, null, Player.WHITE, false, false, null,
-                List.of(), false, false
+                List.of(), false, false, true, false, List.of(), List.of()
         );
         var drop = cpuPlayerService.decideDoubleResponse(hopelessState, CpuLevel.ADVANCED, new Random(1));
         assertThat(drop.acceptOrOffer()).isFalse();
@@ -242,11 +195,120 @@ class StrategyAndCpuTest {
                 List.of(), List.of(), List.of(),
                 null, "test", GameMode.ONE_PLAYER, CpuLevel.ADVANCED, null,
                 null, 5, 0, 0, 1, 1, null, Player.WHITE, false, false, null,
-                List.of(), false, false
+                List.of(), false, false, true, false, List.of(), List.of()
         );
         var take = cpuPlayerService.decideDoubleResponse(closeState, CpuLevel.ADVANCED, new Random(1));
         assertThat(take.acceptOrOffer()).isTrue();
         assertThat(take.strategyLabel()).contains("Take");
+    }
+
+    @Test
+    void cpuRejectsResignationWhenMoreThanTenPercentChanceOfMorePoints() {
+        // 1. CPU (Black) has borne off 10 checkers; White has 0 borne off and all 15 far back -> huge gammon chance
+        int[] gammonPoints = new int[24];
+        gammonPoints[12] = 15; // White still in outfield
+        gammonPoints[22] = -5; // Black ready to bear off
+        GameState gammonState = new GameState(
+                "resign-gammon", gammonPoints, 0, 0, 0, 10,
+                Player.WHITE, GameStatus.WAITING_FOR_ROLL,
+                List.of(), List.of(), List.of(),
+                null, "test", GameMode.ONE_PLAYER, CpuLevel.ADVANCED, null,
+                null, 7, 0, 0, 1, 1, null, null, false, false, null,
+                List.of(), false, false, true, false, List.of(), List.of()
+        );
+        var rejectSingle = cpuPlayerService.decideResignResponse(gammonState, 1);
+        assertThat(rejectSingle.accept()).isFalse();
+        assertThat(rejectSingle.morePointsProbability()).isGreaterThan(CpuPlayerService.RESIGN_REJECT_THRESHOLD);
+        assertThat(rejectSingle.reason()).contains("CPU rejected resignation");
+
+        // Always accept match-ending resignation (offeredPoints == pointsToMatch)
+        var acceptMatch = cpuPlayerService.decideResignResponse(gammonState, 7);
+        assertThat(acceptMatch.accept()).isTrue();
+
+        // 2. White has already borne off 1 checker -> 0% gammon chance -> CPU accepts Single (1 pt)
+        int[] savedGammonPoints = new int[24];
+        savedGammonPoints[5] = 14;
+        savedGammonPoints[22] = -5;
+        GameState savedGammonState = new GameState(
+                "resign-saved", savedGammonPoints, 0, 0, 1, 10,
+                Player.WHITE, GameStatus.WAITING_FOR_ROLL,
+                List.of(), List.of(), List.of(),
+                null, "test", GameMode.ONE_PLAYER, CpuLevel.ADVANCED, null,
+                null, 7, 0, 0, 1, 1, null, null, false, false, null,
+                List.of(), false, false, true, false, List.of(), List.of()
+        );
+        var acceptSingle = cpuPlayerService.decideResignResponse(savedGammonState, 1);
+        assertThat(acceptSingle.accept()).isTrue();
+
+        // 3. CPU has borne off 12 checkers while White has 2 checkers trapped on Black's 1-point -> high backgammon chance
+        int[] bgPoints = new int[24];
+        bgPoints[23] = 2;   // White trapped on Black's 1-point (canonical 24)
+        bgPoints[5] = 13;   // Rest of White's checkers
+        bgPoints[22] = -3;  // Black only needs 3 checkers off
+        GameState bgState = new GameState(
+                "resign-bg", bgPoints, 0, 0, 0, 12,
+                Player.WHITE, GameStatus.WAITING_FOR_ROLL,
+                List.of(), List.of(), List.of(),
+                null, "test", GameMode.ONE_PLAYER, CpuLevel.ADVANCED, null,
+                null, 7, 0, 0, 1, 1, null, null, false, false, null,
+                List.of(), false, false, true, false, List.of(), List.of()
+        );
+        var rejectGammon = cpuPlayerService.decideResignResponse(bgState, 2);
+        assertThat(rejectGammon.accept()).isFalse();
+        assertThat(rejectGammon.morePointsProbability()).isGreaterThan(CpuPlayerService.RESIGN_REJECT_THRESHOLD);
+        assertThat(rejectGammon.reason()).contains("backgammon");
+
+        // Offering full backgammon (3 pts) is accepted
+        var acceptBackgammon = cpuPlayerService.decideResignResponse(bgState, 3);
+        assertThat(acceptBackgammon.accept()).isTrue();
+    }
+
+    @Test
+    void cpuAutoResignsHopelessNoContactRaceAndDoesNotResignWithContact() {
+        // Hopeless no-contact race: White has 1 checker on 1-point, Black has 14 checkers stuck far away (1 borne off)
+        int[] hopelessRace = new int[24];
+        hopelessRace[0] = 1;
+        hopelessRace[18] = -14;
+        GameState hopelessState = new GameState(
+                "cpu-resign-yes", hopelessRace, 0, 0, 14, 1,
+                Player.BLACK, GameStatus.WAITING_FOR_ROLL,
+                List.of(), List.of(), List.of(),
+                null, "test", GameMode.ONE_PLAYER, CpuLevel.EXPERT, null,
+                null, 5, 0, 0, 1, 1, null, null, false, false, null,
+                List.of(), false, false, true, false, List.of(), List.of()
+        );
+        assertThat(cpuPlayerService.decideCpuResign(hopelessState)).contains(1);
+
+        // Contact remains -> CPU never auto-resigns
+        int[] contactPoints = new int[24];
+        contactPoints[23] = 1; // White checker behind Black's home board -> contact
+        contactPoints[18] = -14;
+        GameState contactState = new GameState(
+                "cpu-resign-no", contactPoints, 0, 0, 14, 1,
+                Player.BLACK, GameStatus.WAITING_FOR_ROLL,
+                List.of(), List.of(), List.of(),
+                null, "test", GameMode.ONE_PLAYER, CpuLevel.EXPERT, null,
+                null, 5, 0, 0, 1, 1, null, null, false, false, null,
+                List.of(), false, false, true, false, List.of(), List.of()
+        );
+        assertThat(cpuPlayerService.decideCpuResign(contactState)).isEmpty();
+    }
+
+    @Test
+    void cpuDoesNotOfferDoubleWhenExistingCubeAlreadyWinsMatch() {
+        int[] dominantPoints = new int[24];
+        dominantPoints[23] = -1;
+        dominantPoints[5] = 5;
+        GameState matchPointCube = new GameState(
+                "dbl-cap", dominantPoints, 0, 0, 10, 14,
+                Player.BLACK, GameStatus.WAITING_FOR_ROLL,
+                List.of(), List.of(), List.of(),
+                null, "test", GameMode.ONE_PLAYER, CpuLevel.EXPERT, null,
+                null, 5, 0, 3, 2, 2, null, null, false, false, null,
+                List.of(), false, false, true, false, List.of(), List.of()
+        );
+        var offer = cpuPlayerService.decideOfferDouble(matchPointCube, CpuLevel.EXPERT, new Random(1));
+        assertThat(offer.acceptOrOffer()).isFalse();
     }
 
     private void verifyPlanLegalityAndInvariants(GameState initial, List<MoveOption> moves) {

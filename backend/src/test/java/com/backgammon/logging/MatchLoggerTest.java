@@ -1,5 +1,6 @@
 package com.backgammon.logging;
 
+import com.backgammon.gnubg.GnuBgEngine;
 import com.backgammon.model.ClientErrorReport;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.CreateGameRequest;
@@ -11,9 +12,6 @@ import com.backgammon.model.MoveOption;
 import com.backgammon.model.MoveRequest;
 import com.backgammon.service.GameService;
 import com.backgammon.strategy.CpuPlayerService;
-import com.backgammon.strategy.PositionEvaluator;
-import com.backgammon.strategy.StrategyLibrary;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MatchLoggerTest {
 
+    private static final GnuBgEngine GNU_BG_ENGINE = new GnuBgEngine();
+
     @TempDir
     Path tempDir;
 
@@ -34,8 +34,7 @@ class MatchLoggerTest {
     void logsEntireMatchLifecycleAndExceptionsToSingleFile() throws Exception {
         Path gamesDir = tempDir.resolve("games");
         MatchLogger matchLogger = new MatchLogger(gamesDir.toString());
-        StrategyLibrary library = new StrategyLibrary(new ObjectMapper());
-        CpuPlayerService cpu = new CpuPlayerService(library, new PositionEvaluator(library));
+        CpuPlayerService cpu = new CpuPlayerService(GNU_BG_ENGINE);
         GameService gameService = new GameService(cpu, matchLogger);
 
         GameState created = gameService.createGame(
@@ -120,8 +119,7 @@ class MatchLoggerTest {
     void logsDropGameOverAndNextGameToSameMatchFile() throws Exception {
         Path gamesDir = tempDir.resolve("games-drop");
         MatchLogger matchLogger = new MatchLogger(gamesDir.toString());
-        StrategyLibrary library = new StrategyLibrary(new ObjectMapper());
-        CpuPlayerService cpu = new CpuPlayerService(library, new PositionEvaluator(library));
+        CpuPlayerService cpu = new CpuPlayerService(GNU_BG_ENGINE);
         GameService gameService = new GameService(cpu, matchLogger);
 
         GameState created = gameService.createGame(
@@ -170,8 +168,7 @@ class MatchLoggerTest {
     void logsHttpCpuDiagnosticsClientErrorsAndJavaErrors() throws Exception {
         Path gamesDir = tempDir.resolve("games-diag");
         MatchLogger matchLogger = new MatchLogger(gamesDir.toString());
-        StrategyLibrary library = new StrategyLibrary(new ObjectMapper());
-        CpuPlayerService cpu = new CpuPlayerService(library, new PositionEvaluator(library));
+        CpuPlayerService cpu = new CpuPlayerService(GNU_BG_ENGINE);
         GameService gameService = new GameService(cpu, matchLogger);
 
         GameState created = gameService.createGame(
@@ -214,5 +211,64 @@ class MatchLoggerTest {
         Path unmatchedClientLog = gamesDir.resolve("client-errors.log");
         assertThat(Files.exists(unmatchedClientLog)).isTrue();
         assertThat(Files.readString(unmatchedClientLog)).contains("TimeoutError");
+    }
+
+    @Test
+    void exportsAndSyncsJellyfishMatFileWithValidFormat() throws Exception {
+        Path gamesDir = tempDir.resolve("games-mat");
+        MatchLogger matchLogger = new MatchLogger(gamesDir.toString());
+        CpuPlayerService cpu = new CpuPlayerService(GNU_BG_ENGINE);
+        GameService gameService = new GameService(cpu, matchLogger);
+
+        GameState created = gameService.createGame(
+                new CreateGameRequest(GameMode.TWO_PLAYER, CpuLevel.INTERMEDIATE, 5)
+        );
+        String gameId = created.id();
+
+        // Play White's opening turn and confirm
+        GameState cur = gameService.rollDice(gameId);
+        while (cur.status() == com.backgammon.model.GameStatus.WAITING_FOR_MOVE) {
+            MoveOption m = cur.legalMoves().get(0);
+            cur = gameService.makeMove(gameId, new MoveRequest(m.fromPoint(), m.toPoint()));
+        }
+        if (cur.status() == com.backgammon.model.GameStatus.WAITING_FOR_CONFIRM) {
+            gameService.confirmTurn(gameId);
+        }
+
+        // Test redo removes the undone turn from the .mat transcript
+        gameService.redoLastTurn(gameId);
+        GameService.MatExport afterRedo = gameService.exportMatchMat(gameId);
+        assertThat(afterRedo.content()).doesNotContain("1)");
+
+        // Finish turn cleanly again
+        cur = gameService.getGame(gameId);
+        while (cur.status() == com.backgammon.model.GameStatus.WAITING_FOR_MOVE) {
+            MoveOption m = cur.legalMoves().get(0);
+            cur = gameService.makeMove(gameId, new MoveRequest(m.fromPoint(), m.toPoint()));
+        }
+        if (cur.status() == com.backgammon.model.GameStatus.WAITING_FOR_CONFIRM) {
+            gameService.confirmTurn(gameId);
+        }
+
+        // Black doubles, White drops
+        gameService.offerDouble(gameId);
+        gameService.respondToDouble(gameId, new DoubleResponseRequest(false));
+
+        Path matPath = matchLogger.getMatchMatPath(gameId).orElseThrow();
+        assertThat(Files.exists(matPath)).isTrue();
+        assertThat(matPath.getFileName().toString()).endsWith(".mat");
+        assertThat(matPath.getFileName().toString()).doesNotStartWith("match-");
+
+        String mat = Files.readString(matPath);
+        assertThat(mat).contains("; [Site \"Backgammon\"]");
+        assertThat(mat).contains("; [Player 1 \"White\"]");
+        assertThat(mat).contains("; [Player 2 \"Black\"]");
+        assertThat(mat).contains("5 point match");
+        assertThat(mat).contains(" Game 1");
+        assertThat(mat).contains("White : 0");
+        assertThat(mat).contains("Black : 0");
+        assertThat(mat).contains("Doubles => 2");
+        assertThat(mat).contains("Drops");
+        assertThat(mat).contains("Wins 1 point");
     }
 }

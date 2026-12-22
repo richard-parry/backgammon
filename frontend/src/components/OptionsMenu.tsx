@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BLUNDER_THRESHOLD_OPTIONS,
+  BOARD_THEMES,
+  BlunderThresholdPreset,
+  BoardThemeId,
   CPU_LEVEL_OPTIONS,
+  CoachingMode,
   CpuLevel,
   GameMode,
   MATCH_LENGTH_OPTIONS,
@@ -10,24 +15,42 @@ import {
 interface OptionsMenuProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
+  boardTheme: BoardThemeId;
+  onChangeBoardTheme: (themeId: BoardThemeId) => void;
+  coachingMode: CoachingMode;
+  onChangeCoachingMode: (mode: CoachingMode) => void;
+  blunderThreshold: BlunderThresholdPreset;
+  onChangeBlunderThreshold: (threshold: BlunderThresholdPreset) => void;
   gameMode: GameMode;
   onChangeGameMode: (mode: GameMode) => void;
   cpuLevel: CpuLevel;
   onChangeCpuLevel: (level: CpuLevel) => void;
   matchLength: MatchLength;
+  activeMatchLength: MatchLength;
+  matchStarted: boolean;
   onChangeMatchLength: (length: MatchLength) => void;
+  onExportMat?: () => void;
   disabled?: boolean;
 }
 
 export const OptionsMenu: React.FC<OptionsMenuProps> = ({
   soundEnabled,
   onToggleSound,
+  boardTheme,
+  onChangeBoardTheme,
+  coachingMode,
+  onChangeCoachingMode,
+  blunderThreshold,
+  onChangeBlunderThreshold,
   gameMode,
   onChangeGameMode,
   cpuLevel,
   onChangeCpuLevel,
   matchLength,
+  activeMatchLength,
+  matchStarted,
   onChangeMatchLength,
+  onExportMat,
   disabled = false,
 }) => {
   const [open, setOpen] = useState(false);
@@ -107,8 +130,15 @@ export const OptionsMenu: React.FC<OptionsMenuProps> = ({
           <div className="options-divider" />
 
           <div className="option-block">
-            <span className="option-title">Game Length</span>
-            <div className="match-length-grid" role="group" aria-label="Game length">
+            <div className="option-header-inline">
+              <span className="option-title">Default Match Length</span>
+              {matchStarted ? (
+                <span className="option-badge">
+                  Active locked: {activeMatchLength === 1 ? '1 pt' : `${activeMatchLength} pts`}
+                </span>
+              ) : null}
+            </div>
+            <div className="match-length-grid" role="group" aria-label="Default match length">
               {MATCH_LENGTH_OPTIONS.map((length) => (
                 <button
                   key={length}
@@ -123,7 +153,9 @@ export const OptionsMenu: React.FC<OptionsMenuProps> = ({
               ))}
             </div>
             <span className="option-description">
-              Points to win the match (doubling cube active for 3, 5, 7).
+              {matchStarted
+                ? 'Default for new matches. Active match length cannot be changed once started.'
+                : 'Default points to win when starting a new match (cube active for 3, 5, 7).'}
             </span>
           </div>
 
@@ -155,6 +187,43 @@ export const OptionsMenu: React.FC<OptionsMenuProps> = ({
 
           <div className="options-divider" />
 
+          <div className="option-block">
+            <span className="option-title">Board Colour</span>
+            <div className="board-theme-grid" role="group" aria-label="Board colour">
+              {BOARD_THEMES.map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  className={`theme-swatch-btn ${boardTheme === theme.id ? 'theme-swatch-active' : ''}`}
+                  onClick={() => onChangeBoardTheme(theme.id)}
+                  aria-pressed={boardTheme === theme.id}
+                  title={theme.name}
+                >
+                  <span
+                    className="theme-swatch-preview"
+                    style={{
+                      backgroundColor: theme.felt,
+                      borderColor: theme.frame,
+                    }}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className="swatch-point swatch-point-dark"
+                      style={{ backgroundColor: theme.pointDark }}
+                    />
+                    <span
+                      className="swatch-point swatch-point-light"
+                      style={{ backgroundColor: theme.pointLight }}
+                    />
+                  </span>
+                  <span className="theme-swatch-name">{theme.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="options-divider" />
+
           <label className="option-row">
             <div className="option-text">
               <span className="option-title">Sound Effects</span>
@@ -173,6 +242,78 @@ export const OptionsMenu: React.FC<OptionsMenuProps> = ({
               <span className="toggle-thumb" />
             </button>
           </label>
+
+          <div className="options-divider" />
+
+          <div className="option-block">
+            <span className="option-title">Coaching Mode</span>
+            <div className="segmented-control" role="group" aria-label="Coaching mode">
+              {([
+                ['OFF', 'Off'],
+                ['ANALYSIS', 'Analysis'],
+                ['TRAINING', 'Training'],
+              ] as [CoachingMode, string][]).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`segmented-btn ${coachingMode === mode ? 'segmented-btn-active' : ''}`}
+                  onClick={() => onChangeCoachingMode(mode)}
+                  aria-pressed={coachingMode === mode}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="option-description">
+              {coachingMode === 'TRAINING'
+                ? 'Training — offers hints on what to think about before you play, with an optional toggle to reveal the suggested move.'
+                : coachingMode === 'ANALYSIS'
+                  ? 'Analysis — checks confirmed moves for mistakes with redo option.'
+                  : 'Off — play continuously without coaching or move checks.'}
+            </span>
+          </div>
+
+          {coachingMode !== 'OFF' ? (
+            <div className="option-block" style={{ marginTop: '0.65rem' }}>
+              <span className="option-title">Blunder Sensitivity</span>
+              <div className="segmented-control" role="group" aria-label="Blunder sensitivity">
+                {BLUNDER_THRESHOLD_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`segmented-btn ${blunderThreshold === opt.value ? 'segmented-btn-active' : ''}`}
+                    onClick={() => onChangeBlunderThreshold(opt.value)}
+                    aria-pressed={blunderThreshold === opt.value}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {onExportMat ? (
+            <>
+              <div className="options-divider" />
+              <div className="option-block">
+                <span className="option-title">Match Export</span>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    onExportMat();
+                    setOpen(false);
+                  }}
+                  disabled={disabled}
+                >
+                  Export Jellyfish .mat
+                </button>
+                <span className="option-description">
+                  Download match analysis file in Jellyfish .mat format.
+                </span>
+              </div>
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -1,10 +1,16 @@
 import {
+  AnalyzeTurnRequest,
   CreateGameRequest,
   DoubleResponseRequest,
+  DoubleSuggestionResponse,
+  ExplanationResult,
   GameSettingsRequest,
   GameState,
+  MoveAnalysisResponse,
   MoveBatchRequest,
   MoveRequest,
+  MoveSuggestionResponse,
+  ResignRequest,
 } from '../types/game';
 
 const API_ORIGIN =
@@ -380,6 +386,14 @@ export async function confirmTurn(id: string, prevState?: GameState): Promise<Ga
   );
 }
 
+export async function redoLastTurn(id: string, prevState?: GameState): Promise<GameState> {
+  return apiFetch(
+    `${API_BASE}/${id}/redo-turn`,
+    { method: 'POST' },
+    { action: 'redoLastTurn', gameId: id, prevState },
+  );
+}
+
 export async function offerDouble(id: string, prevState?: GameState): Promise<GameState> {
   return apiFetch(
     `${API_BASE}/${id}/double`,
@@ -443,5 +457,149 @@ export async function resetGame(id: string, prevState?: GameState): Promise<Game
     `${API_BASE}/${id}/reset`,
     { method: 'POST' },
     { action: 'resetGame', gameId: id, prevState },
+  );
+}
+
+export async function resignGame(
+  id: string,
+  points: number,
+  prevState?: GameState,
+): Promise<GameState> {
+  const body: ResignRequest = { points };
+  return apiFetch(
+    `${API_BASE}/${id}/resign`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    { action: 'resignGame', gameId: id, prevState },
+  );
+}
+
+export async function exportMatchMat(
+  id: string,
+): Promise<{ filename: string; content: string }> {
+  const url = `${API_BASE}/${id}/export/mat`;
+  const start = performance.now();
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { method: 'GET', signal: controller.signal });
+    const durationMs = Math.round(performance.now() - start);
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const text = await response.text();
+        if (text) {
+          message = text.slice(0, 200);
+        }
+      } catch {
+        // ignore read error
+      }
+      throw new ApiError(message, { status: response.status, method: 'GET', url, durationMs });
+    }
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const filename = match?.[1] ?? `backgammon-${id.slice(0, 8)}.mat`;
+    const content = await response.text();
+    return { filename, content };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+async function analysisFetchJson<T>(
+  url: string,
+  init: RequestInit,
+  action: string,
+  gameId: string,
+): Promise<T> {
+  const method = (init.method ?? 'POST').toUpperCase();
+  const start = performance.now();
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const durationMs = Math.round(performance.now() - start);
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const text = await response.text();
+        if (text) {
+          try {
+            const parsed = JSON.parse(text) as { error?: string };
+            message = parsed.error || text.slice(0, 200);
+          } catch {
+            message = text.slice(0, 200);
+          }
+        }
+      } catch {
+        // ignore body read failures
+      }
+      throw new ApiError(message, { status: response.status, method, url, durationMs });
+    }
+    return (await response.json()) as T;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+export async function analyzeLastTurn(
+  id: string,
+  request?: AnalyzeTurnRequest,
+): Promise<MoveAnalysisResponse> {
+  return analysisFetchJson<MoveAnalysisResponse>(
+    `${API_BASE}/${id}/analyze`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request ?? {}),
+    },
+    'analyzeLastTurn',
+    id,
+  );
+}
+
+export async function explainLastTurn(
+  id: string,
+  request?: AnalyzeTurnRequest,
+): Promise<ExplanationResult> {
+  return analysisFetchJson<ExplanationResult>(
+    `${API_BASE}/${id}/explain`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request ?? {}),
+    },
+    'explainLastTurn',
+    id,
+  );
+}
+
+export async function suggestMove(
+  id: string,
+  request?: AnalyzeTurnRequest,
+): Promise<MoveSuggestionResponse> {
+  return analysisFetchJson<MoveSuggestionResponse>(
+    `${API_BASE}/${id}/suggest`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request ?? {}),
+    },
+    'suggestMove',
+    id,
+  );
+}
+
+export async function suggestDoubleResponse(id: string): Promise<DoubleSuggestionResponse> {
+  return analysisFetchJson<DoubleSuggestionResponse>(
+    `${API_BASE}/${id}/suggest-double`,
+    {
+      method: 'POST',
+    },
+    'suggestDoubleResponse',
+    id,
   );
 }

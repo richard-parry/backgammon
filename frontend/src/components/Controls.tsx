@@ -1,5 +1,5 @@
 import React from 'react';
-import { CPU_LEVEL_OPTIONS, GameState } from '../types/game';
+import { GameState } from '../types/game';
 
 interface ControlsProps {
   game: GameState;
@@ -8,6 +8,7 @@ interface ControlsProps {
   onReset: () => void;
   onNewGame: () => void;
   onNextGame: () => void;
+  onOpenResign: () => void;
 }
 
 export const Controls: React.FC<ControlsProps> = ({
@@ -17,23 +18,53 @@ export const Controls: React.FC<ControlsProps> = ({
   onReset,
   onNewGame,
   onNextGame,
+  onOpenResign,
 }) => {
   const isOnePlayer = game.gameMode === 'ONE_PLAYER';
-  const cpuLevelLabel =
-    CPU_LEVEL_OPTIONS.find((opt) => opt.value === game.cpuLevel)?.label ?? game.cpuLevel;
 
   const formatPlayer = (player: 'WHITE' | 'BLACK') => {
-    if (!isOnePlayer) return player;
-    return player === 'WHITE' ? 'WHITE (You)' : 'BLACK (CPU)';
+    if (!isOnePlayer) return player === 'WHITE' ? 'White' : 'Black';
+    return player === 'WHITE' ? 'White (You)' : 'Black (CPU)';
+  };
+
+  const formatWinner = (player: 'WHITE' | 'BLACK') => {
+    if (!isOnePlayer) return player === 'WHITE' ? 'White Wins' : 'Black Wins';
+    return player === 'WHITE' ? 'You Win' : 'CPU Wins';
   };
 
   const activeBadge = game.winner
-    ? `Winner: ${formatPlayer(game.winner)}`
+    ? formatWinner(game.winner)
     : game.gameWinner
-      ? `Game Winner: ${formatPlayer(game.gameWinner)}`
+      ? formatWinner(game.gameWinner)
       : game.status === 'WAITING_FOR_DOUBLE_RESPONSE' && game.doubleOfferedBy
         ? `Double: ${formatPlayer(game.doubleOfferedBy)}`
-        : `Turn: ${formatPlayer(game.currentTurn)}`;
+        : formatPlayer(game.currentTurn);
+
+  const statusText = (() => {
+    if (isCpuTurn) {
+      return game.status === 'WAITING_FOR_DOUBLE_RESPONSE'
+        ? 'CPU deciding double…'
+        : 'CPU thinking…';
+    }
+    switch (game.status) {
+      case 'WAITING_FOR_ROLL':
+        return 'Roll dice';
+      case 'WAITING_FOR_MOVE':
+        return 'Make your move';
+      case 'WAITING_FOR_CONFIRM':
+        return 'Confirm or undo';
+      case 'WAITING_FOR_DOUBLE_RESPONSE':
+        return 'Respond to double';
+      case 'GAME_OVER':
+        return 'Game complete';
+      case 'FINISHED':
+        return 'Match complete';
+    }
+  })();
+
+  const scoreMeta = `${game.matchLength === 1 ? '1-Pt' : `To ${game.matchLength} · G${game.gameNumber}`}${
+    game.crawfordGame ? ' · CR' : ''
+  }`;
 
   return (
     <div className="controls">
@@ -45,31 +76,15 @@ export const Controls: React.FC<ControlsProps> = ({
         >
           {activeBadge}
         </span>
-        <div className="status-details">
-          <div className="status-line">
-            <span className="status-text">
-              {isCpuTurn
-                ? game.status === 'WAITING_FOR_DOUBLE_RESPONSE'
-                  ? 'CPU considering double...'
-                  : 'CPU thinking...'
-                : game.status === 'WAITING_FOR_CONFIRM'
-                  ? game.lastMessage
-                  : game.lastMessage}
-            </span>
-            <span className="mode-pill">
-              {isOnePlayer ? `1P · CPU ${cpuLevelLabel}` : '2P Local'}
-            </span>
-          </div>
-          {isOnePlayer && game.lastCpuStrategy ? (
-            <span className="cpu-strategy-tag">Strategy: {game.lastCpuStrategy}</span>
-          ) : null}
-        </div>
+        <span className="status-text">{statusText}</span>
       </div>
 
       <div className="match-scoreboard" aria-label="Match scoreboard">
-        <span className="score-meta">
-          {game.matchLength === 1 ? '1-Pt Game' : `Match to ${game.matchLength}`}
-          {game.matchLength > 1 ? ` · G${game.gameNumber}` : ''}
+        <span
+          className="score-meta"
+          title={game.crawfordGame ? 'Crawford game' : undefined}
+        >
+          {scoreMeta}
         </span>
         <div className="score-chips">
           <span className="score-chip">
@@ -80,7 +95,6 @@ export const Controls: React.FC<ControlsProps> = ({
             <span className="dot dot-black" /> {game.blackScore}
           </span>
         </div>
-        {game.crawfordGame ? <span className="crawford-badge">Crawford</span> : null}
       </div>
 
       <div className="action-buttons">
@@ -94,11 +108,19 @@ export const Controls: React.FC<ControlsProps> = ({
             Next Game
           </button>
         ) : null}
+        <button
+          type="button"
+          className="btn"
+          onClick={onOpenResign}
+          disabled={loading || isCpuTurn || (game.resignOptions ?? []).length === 0}
+        >
+          Resign
+        </button>
         <button type="button" className="btn" onClick={onReset} disabled={loading}>
-          {game.matchLength > 1 ? 'Reset Match' : 'Reset Board'}
+          Reset
         </button>
         <button type="button" className="btn" onClick={onNewGame} disabled={loading}>
-          New Game
+          New Match
         </button>
       </div>
     </div>

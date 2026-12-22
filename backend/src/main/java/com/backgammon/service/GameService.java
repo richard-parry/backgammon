@@ -1,6 +1,15 @@
 package com.backgammon.service;
 
+import com.backgammon.analysis.AnalysisModels.AnalyzeTurnRequest;
+import com.backgammon.analysis.AnalysisModels.DoubleSuggestionResponse;
+import com.backgammon.analysis.AnalysisModels.ExplanationResult;
+import com.backgammon.analysis.AnalysisModels.MoveAnalysisResponse;
+import com.backgammon.analysis.AnalysisModels.MoveSuggestionResponse;
+import com.backgammon.analysis.BlunderClassifier;
+import com.backgammon.analysis.MoveAnalysisService;
 import com.backgammon.engine.BackgammonEngine;
+import com.backgammon.engine.BackgammonEngine.CompletedTurn;
+import com.backgammon.logging.JellyfishMatFormatter;
 import com.backgammon.logging.MatchLogger;
 import com.backgammon.model.CpuLevel;
 import com.backgammon.model.CreateGameRequest;
@@ -13,15 +22,20 @@ import com.backgammon.model.MoveBatchRequest;
 import com.backgammon.model.MoveOption;
 import com.backgammon.model.MoveRequest;
 import com.backgammon.model.Player;
+import com.backgammon.model.ResignRequest;
+import com.backgammon.strategy.BoardSnapshot;
 import com.backgammon.strategy.CpuPlayerService;
 import com.backgammon.strategy.CpuPlayerService.CpuDoubleDecision;
+import com.backgammon.strategy.CpuPlayerService.CpuResignDecision;
 import com.backgammon.strategy.CpuPlayerService.CpuTurnPlan;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,10 +49,21 @@ public class GameService {
     private final Random random = new SecureRandom();
     private final CpuPlayerService cpuPlayerService;
     private final MatchLogger matchLogger;
+    private final MoveAnalysisService moveAnalysisService;
 
-    public GameService(CpuPlayerService cpuPlayerService, MatchLogger matchLogger) {
+    @Autowired
+    public GameService(
+            CpuPlayerService cpuPlayerService,
+            MatchLogger matchLogger,
+            MoveAnalysisService moveAnalysisService
+    ) {
         this.cpuPlayerService = cpuPlayerService;
         this.matchLogger = matchLogger;
+        this.moveAnalysisService = moveAnalysisService;
+    }
+
+    public GameService(CpuPlayerService cpuPlayerService, MatchLogger matchLogger) {
+        this(cpuPlayerService, matchLogger, null);
     }
 
     public GameState createGame() {
@@ -106,6 +131,9 @@ public class GameService {
                 GameState before = session.engine.toState();
                 GameState after = session.engine.rollDice(random);
                 matchLogger.logRoll(before, after, false);
+                if (after.status() == GameStatus.WAITING_FOR_ROLL && after.currentTurn() != before.currentTurn()) {
+                    syncMatFile(session);
+                }
                 return after;
             }
         } catch (Throwable ex) {
@@ -170,10 +198,28 @@ public class GameService {
                 GameState before = session.engine.toState();
                 GameState after = session.engine.confirmTurn();
                 matchLogger.logTurnConfirmed(before, after, false);
+                syncMatFile(session);
                 return after;
             }
         } catch (Throwable ex) {
             matchLogger.logException(id, "confirmTurn", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public GameState redoLastTurn(String id) {
+        try {
+            GameSession session = findSession(id);
+            synchronized (session) {
+                GameState after = session.engine.redoLastTurn();
+                session.clearPendingCpu();
+                session.latestAnalysis = null;
+                matchLogger.logTurnRedo(after);
+                syncMatFile(session);
+                return after;
+            }
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "redoLastTurn", ex);
             throw rethrowUnchecked(ex);
         }
     }
@@ -186,6 +232,7 @@ public class GameService {
                 GameState before = session.engine.toState();
                 GameState after = session.engine.offerDouble();
                 matchLogger.logDoubleOffered(before, after, false);
+                syncMatFile(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -209,6 +256,7 @@ public class GameService {
                     session.clearPendingCpu();
                 }
                 matchLogger.logDoubleResponse(before, after, accept, false);
+                syncMatFile(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -224,6 +272,7 @@ public class GameService {
                 session.clearPendingCpu();
                 GameState after = session.engine.startNextGame();
                 matchLogger.logNextGame(after);
+                syncMatFile(session);
                 return after;
             }
         } catch (Throwable ex) {
@@ -275,13 +324,243 @@ public class GameService {
             GameSession session = findSession(id);
             synchronized (session) {
                 session.clearPendingCpu();
+                session.clearAnalysisCache();
                 session.engine.reset();
                 GameState state = session.engine.toState();
                 matchLogger.logReset(state);
+                syncMatFile(session);
                 return state;
             }
         } catch (Throwable ex) {
             matchLogger.logException(id, "resetGame", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public GameState resign(String id, ResignRequest request) {
+        try {
+            GameSession session = findSession(id);
+            synchronized (session) {
+                ensureHumanTurn(session.engine);
+                if (request == null) {
+                    throw new IllegalArgumentException("Resign points must be specified.");
+                }
+                session.engine.validateResignPoints(request.points());
+                GameState before = session.engine.toState();
+                if (before.gameMode() == GameMode.ONE_PLAYER) {
+                    CpuResignDecision decision = cpuPlayerService.decideResignResponse(before, request.points());
+                    if (!decision.accept()) {
+                        GameState rejected = session.engine.recordResignRejected(decision.reason());
+                        matchLogger.logResignRejected(
+                                rejected,
+                                request.points(),
+                                decision.morePointsProbability(),
+                                decision.reason()
+                        );
+                        return rejected;
+                    }
+                }
+                Player resigningPlayer = before.gameMode() == GameMode.ONE_PLAYER
+                        ? Player.WHITE
+                        : before.currentTurn();
+                GameState after = session.engine.resign(request.points());
+                session.clearPendingCpu();
+                matchLogger.logResign(before, after, resigningPlayer, request.points());
+                syncMatFile(session);
+                return after;
+            }
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "resign", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public MatExport exportMatchMat(String id) {
+        try {
+            GameSession session = findSession(id);
+            synchronized (session) {
+                String filename = JellyfishMatFormatter.buildFilename(session.engine);
+                String content = JellyfishMatFormatter.format(session.engine);
+                matchLogger.writeMatchMat(id, filename, content);
+                return new MatExport(filename, content);
+            }
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "exportMatchMat", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    private void syncMatFile(GameSession session) {
+        String filename = JellyfishMatFormatter.buildFilename(session.engine);
+        String content = JellyfishMatFormatter.format(session.engine);
+        matchLogger.writeMatchMat(session.engine.getId(), filename, content);
+    }
+
+    public record MatExport(String filename, String content) {
+    }
+
+    public MoveAnalysisResponse analyzeLastTurn(String id, AnalyzeTurnRequest request) {
+        try {
+            if (moveAnalysisService == null) {
+                throw new IllegalStateException("Move analysis service is not configured.");
+            }
+            GameSession session = findSession(id);
+            double threshold = request != null && request.blunderThreshold() != null && request.blunderThreshold() > 0.0
+                    ? request.blunderThreshold()
+                    : BlunderClassifier.DEFAULT_THRESHOLD;
+            int plies = request != null && request.plies() != null
+                    ? Math.max(0, Math.min(1, request.plies()))
+                    : 0;
+            boolean includeExplanation = request == null || request.includeExplanation() == null
+                    || request.includeExplanation();
+
+            CompletedTurn turn;
+            String cacheKey;
+            MoveAnalysisResponse cached;
+            synchronized (session) {
+                turn = session.engine.getLastHumanTurn();
+                if (turn == null) {
+                    turn = session.engine.getLastCompletedTurn();
+                }
+                if (turn == null) {
+                    throw new IllegalStateException("No completed turn is available to analyze yet.");
+                }
+                cacheKey = turn.gameNumber() + ":" + turn.turnNumber() + ":" + plies + ":" + threshold;
+                cached = session.analysisCache.get(cacheKey);
+            }
+
+            if (cached != null) {
+                if (includeExplanation && cached.explanation() == null) {
+                    ExplanationResult exp = moveAnalysisService.explainAnalysis(cached);
+                    cached = cached.withExplanation(exp);
+                    synchronized (session) {
+                        session.analysisCache.put(cacheKey, cached);
+                        session.latestAnalysis = cached;
+                    }
+                }
+                return cached;
+            }
+
+            // Perform neural network analysis outside the session lock so gameplay stays responsive
+            MoveAnalysisResponse result = moveAnalysisService.analyzeTurn(
+                    id,
+                    turn.gameNumber(),
+                    turn.turnNumber(),
+                    turn.startBoard(),
+                    turn.player(),
+                    turn.dice(),
+                    turn.playedMoves(),
+                    threshold,
+                    plies,
+                    includeExplanation
+            );
+
+            synchronized (session) {
+                session.analysisCache.put(cacheKey, result);
+                session.latestAnalysis = result;
+            }
+            matchLogger.logMoveAnalysis(result);
+            return result;
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "analyzeLastTurn", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public Optional<MoveAnalysisResponse> getLatestAnalysis(String id) {
+        try {
+            GameSession session = findSession(id);
+            synchronized (session) {
+                return Optional.ofNullable(session.latestAnalysis);
+            }
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "getLatestAnalysis", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public ExplanationResult explainLastTurn(String id, AnalyzeTurnRequest request) {
+        try {
+            if (moveAnalysisService == null) {
+                throw new IllegalStateException("Move analysis service is not configured.");
+            }
+            GameSession session = findSession(id);
+            MoveAnalysisResponse existing;
+            synchronized (session) {
+                existing = session.latestAnalysis;
+            }
+            if (existing == null) {
+                existing = analyzeLastTurn(id, request);
+            }
+            ExplanationResult explanation = moveAnalysisService.explainAnalysis(existing);
+            MoveAnalysisResponse updated = existing.withExplanation(explanation);
+            synchronized (session) {
+                session.latestAnalysis = updated;
+            }
+            return explanation;
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "explainLastTurn", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public MoveSuggestionResponse suggestMove(String id, AnalyzeTurnRequest request) {
+        try {
+            if (moveAnalysisService == null) {
+                throw new IllegalStateException("Move analysis service is not configured.");
+            }
+            GameSession session = findSession(id);
+            GameState state;
+            BoardSnapshot board;
+            synchronized (session) {
+                ensureHumanTurn(session.engine);
+                if (session.engine.getStatus() != GameStatus.WAITING_FOR_MOVE) {
+                    throw new IllegalStateException("Move suggestions are only available after rolling dice.");
+                }
+                state = session.engine.toState();
+                board = BoardSnapshot.fromGameState(state);
+            }
+            int plies = request != null && request.plies() != null
+                    ? Math.max(0, Math.min(1, request.plies()))
+                    : 1;
+            return moveAnalysisService.suggestMove(
+                    id,
+                    state.gameNumber(),
+                    board,
+                    state.currentTurn(),
+                    state.dice(),
+                    state.remainingDice(),
+                    plies
+            );
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "suggestMove", ex);
+            throw rethrowUnchecked(ex);
+        }
+    }
+
+    public DoubleSuggestionResponse suggestDoubleResponse(String id) {
+        try {
+            if (moveAnalysisService == null) {
+                throw new IllegalStateException("Move analysis service is not configured.");
+            }
+            GameSession session = findSession(id);
+            GameState state;
+            BoardSnapshot board;
+            synchronized (session) {
+                if (session.engine.getStatus() != GameStatus.WAITING_FOR_DOUBLE_RESPONSE
+                        || session.engine.getDoubleOfferedBy() == null) {
+                    throw new IllegalStateException("Double response hints are only available when a double offer is pending.");
+                }
+                if (session.engine.getGameMode() == GameMode.ONE_PLAYER
+                        && session.engine.getDoubleOfferedBy() == Player.WHITE) {
+                    throw new IllegalStateException("It is the CPU's turn to respond to the double.");
+                }
+                state = session.engine.toState();
+                board = BoardSnapshot.fromGameState(state);
+            }
+            return moveAnalysisService.suggestDoubleResponse(id, state, board);
+        } catch (Throwable ex) {
+            matchLogger.logException(id, "suggestDoubleResponse", ex);
             throw rethrowUnchecked(ex);
         }
     }
@@ -303,11 +582,23 @@ public class GameService {
             session.clearPendingCpu();
             GameState after = engine.toState();
             matchLogger.logDoubleResponse(entryState, after, decision.acceptOrOffer(), true);
+            syncMatFile(session);
             return after;
         }
 
-        // 2. Offering a double or rolling dice at start of CPU turn
+        // 2. Offering a double, resigning in hopeless no-contact race, or rolling dice at start of CPU turn
         if (engine.getStatus() == GameStatus.WAITING_FOR_ROLL) {
+            Optional<Integer> resignPoints = cpuPlayerService.decideCpuResign(entryState);
+            if (resignPoints.isPresent()) {
+                int pts = resignPoints.get();
+                engine.resignForPlayer(Player.BLACK, pts);
+                engine.setLastCpuStrategy("GNU Backgammon Resign");
+                session.clearPendingCpu();
+                GameState after = engine.toState();
+                matchLogger.logResign(entryState, after, Player.BLACK, pts);
+                syncMatFile(session);
+                return after;
+            }
             if (engine.canCurrentPlayerDouble() && !session.cpuCheckedDoubleThisTurn) {
                 session.cpuCheckedDoubleThisTurn = true;
                 CpuDoubleDecision doubleDecision = cpuPlayerService.decideOfferDouble(
@@ -317,6 +608,7 @@ public class GameService {
                     engine.setLastCpuStrategy(doubleDecision.strategyLabel());
                     GameState afterDouble = engine.toState();
                     matchLogger.logDoubleOffered(entryState, afterDouble, true);
+                    syncMatFile(session);
                     return afterDouble;
                 }
             }
@@ -339,6 +631,10 @@ public class GameService {
             }
             GameState finalRollState = engine.toState();
             matchLogger.logRoll(entryState, finalRollState, true);
+            if (finalRollState.status() == GameStatus.WAITING_FOR_ROLL
+                    && finalRollState.currentTurn() != entryState.currentTurn()) {
+                syncMatFile(session);
+            }
             return finalRollState;
         }
 
@@ -353,6 +649,7 @@ public class GameService {
             session.clearPendingCpu();
             GameState afterConfirm = engine.toState();
             matchLogger.logTurnConfirmed(beforeConfirm, afterConfirm, true);
+            syncMatFile(session);
             return afterConfirm;
         }
 
@@ -400,6 +697,7 @@ public class GameService {
                 session.clearPendingCpu();
                 GameState confirmed = engine.toState();
                 matchLogger.logTurnConfirmed(beforeConfirm, confirmed, true);
+                syncMatFile(session);
                 return confirmed;
             }
 
@@ -469,6 +767,8 @@ public class GameService {
     private static final class GameSession {
         final BackgammonEngine engine;
         final Deque<MoveOption> pendingCpuMoves = new ArrayDeque<>();
+        final Map<String, MoveAnalysisResponse> analysisCache = new ConcurrentHashMap<>();
+        MoveAnalysisResponse latestAnalysis;
         String pendingCpuStrategy;
         boolean cpuCheckedDoubleThisTurn;
 
@@ -480,6 +780,11 @@ public class GameService {
             pendingCpuMoves.clear();
             pendingCpuStrategy = null;
             cpuCheckedDoubleThisTurn = false;
+        }
+
+        void clearAnalysisCache() {
+            analysisCache.clear();
+            latestAnalysis = null;
         }
     }
 }

@@ -46,20 +46,19 @@ The API runs on `http://localhost:8080`:
 - `POST /api/games/{id}/cpu-step` — Execute one step (double decision, roll, or single move) of the CPU turn in 1-player mode
 - `POST /api/games/{id}/cpu-turn` — Execute the entire CPU turn in 1-player mode
 - `POST /api/games/{id}/reset` — Reset the match/game to the starting position
-- `GET /api/strategies` — Inspect loaded backgammon strategies (opening book, 5 game plans, CPU levels)
 
 ## Game Modes, Match Length & Doubling
 
 - **2 Players** — Local pass-and-play (default).
-- **1 Player** — Human plays **WHITE**; CPU plays **BLACK** automatically using curated strategies stored in `backend/src/main/resources/strategies/backgammon-strategies.json` (documented in `strategies/backgammon-strategies.md`).
+- **1 Player** — Human plays **WHITE**; CPU plays **BLACK** automatically using the embedded **GNU Backgammon neural network engine** (`gnubg.wd`).
 - **Game Length** (configurable in the **Options** menu): **1**, **3**, **5**, or **7** points to win the match. Multi-point matches enable the **doubling cube** (with single/gammon/backgammon scoring and the **Crawford rule**).
 - **Board Controls**: The **`roll`** button appears on the right half of the board and the **`Double`** button (plus **Take / Drop**) appears on the left half of the board directly over the felt. Graphical animated dice appear on the active player's half. The **doubling cube** sits on the **center bar** (top for Black, bottom for White, center when unowned).
 - **Match Logs**: One log file per match is written to `games/` in the project root (gitignored), recording all rolls, movements, doubles, game/match results, and any exceptions with stack traces.
 - **CPU Levels** (configurable in the **Options** menu):
-  - **Beginner** — Simple pip-and-safety heuristics with inaccuracies and no opening book.
-  - **Intermediate** — Uses opening book (65%), dynamic 5 game plans, and exact blot-hit odds.
-  - **Advanced** — Full opening book, dynamic game plans, and Keith Count race/bear-off tuning.
-  - **Expert** — Full opening book, all 5 game plans, Keith Count, and 2-ply expectiminimax lookahead.
+  - **Beginner** — GNU Backgammon neural net with heavy noise for relaxed beginner-friendly play.
+  - **Intermediate** — GNU Backgammon neural net with moderate inaccuracies.
+  - **Advanced** — Pure 0-ply GNU Backgammon neural net and cube decisions.
+  - **Expert** — 1-ply GNU Backgammon neural net lookahead and cube decisions.
 
 Run backend tests:
 
