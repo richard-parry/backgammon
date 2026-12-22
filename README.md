@@ -4,9 +4,10 @@ Simple Backgammon web application with a Spring Boot backend service and a React
 
 ## Project Structure
 
-- `backend/` — Spring Boot 3 (Java 21, Maven) REST API and Backgammon rules engine
-- `frontend/` — React + TypeScript + Vite web UI
-- `start.ps1` / `start.sh` — Start both backend and frontend services together
+- `auth-service/` — Spring Boot 3 (Java 21, Maven) user authentication API backed by an on-disk H2 database in `data/` (gitignored)
+- `backend/` — Spring Boot 3 (Java 21, Maven) REST API and Backgammon rules engine (requires a valid Bearer JWT from `auth-service` on all calls)
+- `frontend/` — React + TypeScript + Vite web UI with sign-in and account creation flow
+- `start.ps1` / `start.sh` — Start auth service, backend, and frontend services together
 
 ## Quick Start (Both Services)
 
@@ -26,7 +27,26 @@ Bash (Git Bash / macOS / Linux):
 ./start.sh --profile prod
 ```
 
-The script checks for `mvn` and `npm`, runs `npm install` in `frontend/` if needed, starts both services (with the backend running under the `local` Spring profile by default), and stops both on `Ctrl+C`.
+The script checks for `mvn` and `npm`, runs `npm install` in `frontend/` if needed, starts all three services (with `auth-service` and `backend` running under the `local` Spring profile by default), and stops all of them on `Ctrl+C`.
+
+## Running the Auth Service
+
+Requirements: Java 21, Maven 3.9+
+
+```bash
+cd auth-service
+mvn spring-boot:run
+```
+
+The auth API runs on `http://localhost:8081` and stores user accounts in an on-disk H2 database under `data/authdb.mv.db` in the project root (gitignored):
+
+- `POST /api/auth/register` — Create a new user account (`{ "username": "alice", "password": "secret" }`) and return a Bearer JWT
+- `POST /api/auth/login` — Authenticate an existing user and return a Bearer JWT
+- `GET /api/auth/me` — Return the authenticated user's profile (`Authorization: Bearer <token>`)
+- `GET /api/auth/validate` — Validate a Bearer JWT (`200` with `{ "valid": true, "user": ... }` or `401`)
+- `POST /api/auth/logout` — Stateless logout acknowledgment (`204 No Content`)
+
+Set `AUTH_JWT_SECRET` (at least 32 bytes) in the environment for **both** `auth-service` and `backend` in production. A local development default is configured automatically when unset.
 
 ## Running the Backend
 
@@ -37,7 +57,7 @@ cd backend
 mvn spring-boot:run
 ```
 
-The API runs on `http://localhost:8080`:
+The API runs on `http://localhost:8080`. All endpoints require an `Authorization: Bearer <token>` header issued by `auth-service` (CORS preflight `OPTIONS` requests are permitted):
 
 - `POST /api/games` — Create a new game (optional body: `{ "gameMode": "ONE_PLAYER" | "TWO_PLAYER", "cpuLevel": "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT", "matchLength": 1 | 3 | 5 | 7 }`)
 - `GET /api/games/{id}` — Fetch current game state
@@ -82,7 +102,13 @@ If no API key is configured (or the Gemini API call fails), the backend automati
   - **Advanced** — Pure 0-ply GNU Backgammon neural net and cube decisions.
   - **Expert** — 1-ply GNU Backgammon neural net lookahead and cube decisions.
 
-Run backend tests:
+Run tests for all Java modules (`auth-service` and `backend`) from the project root:
+
+```bash
+mvn test
+```
+
+Or run backend tests only:
 
 ```bash
 cd backend
@@ -99,4 +125,4 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://localhost:8080`.
+Open `http://localhost:5173`. Vite proxies `/api/auth/*` to `http://localhost:8081` and `/api/*` requests to `http://localhost:8080`.

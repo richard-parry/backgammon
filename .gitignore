@@ -25,6 +25,7 @@ replay_pid*
 
 # Maven build output
 backend/target/
+auth-service/target/
 
 # Frontend build & dependencies
 frontend/node_modules/
@@ -32,3 +33,6 @@ frontend/dist/
 
 # Match game logs
 games/
+
+# Auth service H2 database files
+data/

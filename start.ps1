@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$AuthDir = Join-Path $RootDir "auth-service"
 $BackendDir = Join-Path $RootDir "backend"
 $FrontendDir = Join-Path $RootDir "frontend"
 
@@ -34,6 +35,13 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     }
 }
 
+Write-Host "Starting Backgammon auth service (http://localhost:8081, profile: $SpringProfile)..." -ForegroundColor Green
+$authProc = Start-Process -FilePath "cmd.exe" `
+    -ArgumentList "/c", "mvn spring-boot:run `"-Dspring-boot.run.profiles=$SpringProfile`"" `
+    -WorkingDirectory $AuthDir `
+    -PassThru `
+    -NoNewWindow
+
 Write-Host "Starting Backgammon backend (http://localhost:8080, profile: $SpringProfile)..." -ForegroundColor Green
 $backendProc = Start-Process -FilePath "cmd.exe" `
     -ArgumentList "/c", "mvn spring-boot:run `"-Dspring-boot.run.profiles=$SpringProfile`"" `
@@ -49,19 +57,20 @@ $frontendProc = Start-Process -FilePath "cmd.exe" `
     -NoNewWindow
 
 Write-Host ""
-Write-Host "Both services are starting:" -ForegroundColor Yellow
+Write-Host "All services are starting:" -ForegroundColor Yellow
+Write-Host "  Auth:     http://localhost:8081 (profile: $SpringProfile)"
 Write-Host "  Backend:  http://localhost:8080 (profile: $SpringProfile)"
 Write-Host "  Frontend: http://localhost:5173"
-Write-Host "Press Ctrl+C to stop both services." -ForegroundColor Yellow
+Write-Host "Press Ctrl+C to stop all services." -ForegroundColor Yellow
 Write-Host ""
 
 try {
-    while (-not $backendProc.HasExited -and -not $frontendProc.HasExited) {
+    while (-not $authProc.HasExited -and -not $backendProc.HasExited -and -not $frontendProc.HasExited) {
         Start-Sleep -Milliseconds 500
     }
 } finally {
     Write-Host "`nStopping services..." -ForegroundColor Cyan
-    foreach ($proc in @($backendProc, $frontendProc)) {
+    foreach ($proc in @($authProc, $backendProc, $frontendProc)) {
         if ($proc -and -not $proc.HasExited) {
             taskkill /PID $proc.Id /T /F 2>$null | Out-Null
         }

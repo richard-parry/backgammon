@@ -42,6 +42,20 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/api/auth': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: true,
+        timeout: 30000,
+        proxyTimeout: 30000,
+        configure(proxy) {
+          proxy.on('error', (err, req) => {
+            const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+            const line = `[AUTH_PROXY_ERROR] ${req.method ?? '?'} ${req.url ?? '?'} code=${code} message="${err.message}"`;
+            console.error(line, err);
+            appendProxyLog(`${line}\n${err.stack ?? ''}`);
+          });
+        },
+      },
       '/api': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
