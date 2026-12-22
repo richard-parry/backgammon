@@ -1,7 +1,9 @@
 package com.backgammon.auth.controller;
 
+import com.backgammon.auth.service.AuthExceptions.ForbiddenException;
 import com.backgammon.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.backgammon.auth.service.AuthExceptions.InvalidTokenException;
+import com.backgammon.auth.service.AuthExceptions.UserNotFoundException;
 import com.backgammon.auth.service.AuthExceptions.UsernameAlreadyExistsException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +39,18 @@ public class AuthExceptionHandler {
     @ExceptionHandler({InvalidCredentialsException.class, InvalidTokenException.class})
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public Map<String, String> handleUnauthorized(RuntimeException ex) {
+        return Map.of("error", ex.getMessage());
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, String> handleForbidden(ForbiddenException ex) {
+        return Map.of("error", ex.getMessage());
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> handleUserNotFound(UserNotFoundException ex) {
         return Map.of("error", ex.getMessage());
     }
 

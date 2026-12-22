@@ -54,6 +54,7 @@ public class SecurityConfig {
                     if (h2ConsoleEnabled) {
                         auth.requestMatchers(PathRequest.toH2Console()).permitAll();
                     }
+                    auth.requestMatchers(AntPathRequestMatcher.antMatcher("/api/imports/**")).hasRole("SYSTEM");
                     auth.anyRequest().authenticated();
                 })
                 .addFilterBefore(

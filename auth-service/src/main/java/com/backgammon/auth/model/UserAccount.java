@@ -11,6 +11,9 @@ import java.time.Instant;
 @Table(name = "user_accounts")
 public class UserAccount {
 
+    public static final String ROLE_USER = "USER";
+    public static final String ROLE_SYSTEM = "SYSTEM";
+
     @Id
     @Column(length = 36, nullable = false, updatable = false)
     private String id;
@@ -23,6 +26,9 @@ public class UserAccount {
 
     @Column(name = "password_hash", length = 100, nullable = false)
     private String passwordHash;
+
+    @Column(name = "role", length = 32)
+    private String role;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -40,10 +46,22 @@ public class UserAccount {
             String passwordHash,
             Instant createdAt
     ) {
+        this(id, username, usernameNormalized, passwordHash, ROLE_USER, createdAt);
+    }
+
+    public UserAccount(
+            String id,
+            String username,
+            String usernameNormalized,
+            String passwordHash,
+            String role,
+            Instant createdAt
+    ) {
         this.id = id;
         this.username = username;
         this.usernameNormalized = usernameNormalized;
         this.passwordHash = passwordHash;
+        this.role = (role == null || role.isBlank()) ? ROLE_USER : role;
         this.createdAt = createdAt;
     }
 
@@ -61,6 +79,18 @@ public class UserAccount {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
+    public String getRole() {
+        return (role == null || role.isBlank()) ? ROLE_USER : role;
+    }
+
+    public void setRole(String role) {
+        this.role = (role == null || role.isBlank()) ? ROLE_USER : role;
     }
 
     public Instant getCreatedAt() {

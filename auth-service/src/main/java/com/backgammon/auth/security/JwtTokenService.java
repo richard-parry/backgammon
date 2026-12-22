@@ -56,6 +56,7 @@ public class JwtTokenService {
             payload.put("iss", ISSUER);
             payload.put("sub", user.getUsername());
             payload.put("uid", user.getId());
+            payload.put("role", user.getRole());
             payload.put("iat", nowSec);
             payload.put("exp", expSec);
 
@@ -97,6 +98,10 @@ public class JwtTokenService {
 
             String userId = asNonBlankString(payload.get("uid"));
             String username = asNonBlankString(payload.get("sub"));
+            String role = asNonBlankString(payload.get("role"));
+            if (role == null) {
+                role = UserAccount.ROLE_USER;
+            }
             Long expSec = asLong(payload.get("exp"));
             Long iatSec = asLong(payload.get("iat"));
             if (userId == null || username == null || expSec == null) {
@@ -108,7 +113,7 @@ public class JwtTokenService {
                 return Optional.empty();
             }
             Instant issuedAt = iatSec != null ? Instant.ofEpochSecond(iatSec) : expiresAt;
-            return Optional.of(new JwtClaims(userId, username, issuedAt, expiresAt));
+            return Optional.of(new JwtClaims(userId, username, role, issuedAt, expiresAt));
         } catch (Exception ex) {
             return Optional.empty();
         }
@@ -138,6 +143,6 @@ public class JwtTokenService {
         return null;
     }
 
-    public record JwtClaims(String userId, String username, Instant issuedAt, Instant expiresAt) {
+    public record JwtClaims(String userId, String username, String role, Instant issuedAt, Instant expiresAt) {
     }
 }

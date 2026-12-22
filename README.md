@@ -6,8 +6,10 @@ Simple Backgammon web application with a Spring Boot backend service and a React
 
 - `auth-service/` — Spring Boot 3 (Java 21, Maven) user authentication API backed by an on-disk H2 database in `data/` (gitignored)
 - `backend/` — Spring Boot 3 (Java 21, Maven) REST API and Backgammon rules engine backed by an on-disk H2 database in `data/backgammondb.mv.db` (requires a valid Bearer JWT from `auth-service` on all calls)
+- `mat-importer/` — Standalone CLI Maven module that imports Jellyfish `.mat` match files into `backend` via REST APIs under a dedicated `SYSTEM` user
 - `frontend/` — React + TypeScript + Vite web UI with sign-in and account creation flow
 - `start.ps1` / `start.sh` — Start auth service, backend, and frontend services together
+- `import-mat.ps1` / `import-mat.sh` — Convenience wrappers to run the `mat-importer` CLI
 
 ## Quick Start (Both Services)
 
@@ -77,6 +79,40 @@ The API runs on `http://localhost:8080`. All endpoints require an `Authorization
 - `GET /api/matches/{matchId}` — Fetch a saved match detail including `.mat` transcript and games
 - `GET /api/matches/{matchId}/games` — List saved games within a match owned by the logged-in user
 - `GET /api/results` — Fetch the logged-in user's overall results and breakdown by match length (`user_match_results`)
+- `GET /api/imports/mat/exists` — Check whether a `.mat` file has already been imported by `contentHash`, `sourceSite`, and/or `externalMatchId` (**requires `ROLE_SYSTEM`**)
+- `POST /api/imports/mat` — Parse and import a Jellyfish `.mat` match into `matches`, `games`, and `user_match_results` (**requires `ROLE_SYSTEM`**; returns `409 Conflict` for duplicates)
+
+## Importing Jellyfish `.mat` Files
+
+The `mat-importer` CLI module imports external or exported Jellyfish `.mat` files through the backend REST API (rather than writing directly to H2), authenticating with `auth-service` as a dedicated system account (`system-importer`, role `SYSTEM`).
+
+1. Start `auth-service` and `backend` (for example with `.\start.ps1`). On startup, `auth-service` initializes the system account configured by:
+   - `AUTH_SYSTEM_USER_ENABLED` (default: `true`)
+   - `AUTH_SYSTEM_USER_USERNAME` (default: `system-importer`)
+   - `AUTH_SYSTEM_USER_PASSWORD` (default: local development password — override in production)
+2. Import a single file or an entire directory from the command line:
+
+```powershell
+# Single file
+.\import-mat.ps1 external-games\daison_gior60_22122026_54076825.mat
+
+# Directory (all .mat files, non-recursive; add -r for recursive)
+.\import-mat.ps1 external-games
+
+# Optional: assign imported matches to an existing user and set perspective player
+.\import-mat.ps1 --target-user alice --player daison external-games
+
+# Dry run (checks for duplicates without importing)
+.\import-mat.ps1 --dry-run external-games
+```
+
+On Bash / macOS / Linux use `./import-mat.sh` with the same options, or run the packaged JAR directly:
+
+```bash
+java -jar mat-importer/target/backgammon-mat-importer-0.1.0-SNAPSHOT.jar external-games
+```
+
+Duplicate detection checks both the normalized SHA-256 content hash (`import_content_hash`) and `(source_site, external_match_id)` / existing `matches.id`, so re-running an import safely skips previously imported matches without changing `user_match_results`.
 
 ## Inspecting the H2 Databases While Running
 

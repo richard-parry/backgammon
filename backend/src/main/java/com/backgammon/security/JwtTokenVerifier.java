@@ -65,6 +65,10 @@ public class JwtTokenVerifier {
 
             String userId = asNonBlankString(payload.get("uid"));
             String username = asNonBlankString(payload.get("sub"));
+            String role = asNonBlankString(payload.get("role"));
+            if (role == null) {
+                role = "USER";
+            }
             Long expSec = asLong(payload.get("exp"));
             if (userId == null || username == null || expSec == null) {
                 return Optional.empty();
@@ -73,7 +77,7 @@ public class JwtTokenVerifier {
             if (!Instant.ofEpochSecond(expSec).isAfter(Instant.now())) {
                 return Optional.empty();
             }
-            return Optional.of(new AuthenticatedUser(userId, username));
+            return Optional.of(new AuthenticatedUser(userId, username, role));
         } catch (Exception ex) {
             return Optional.empty();
         }

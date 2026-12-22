@@ -22,7 +22,11 @@ public final class TestJwtHelper {
     }
 
     public static String validToken(String userId, String username) {
-        return createToken(DEFAULT_TEST_SECRET, userId, username, Instant.now().plusSeconds(3600));
+        return createToken(DEFAULT_TEST_SECRET, userId, username, "USER", Instant.now().plusSeconds(3600));
+    }
+
+    public static String validSystemToken(String userId, String username) {
+        return createToken(DEFAULT_TEST_SECRET, userId, username, "SYSTEM", Instant.now().plusSeconds(3600));
     }
 
     public static String expiredToken(String userId, String username) {
@@ -39,6 +43,10 @@ public final class TestJwtHelper {
     }
 
     public static String createToken(String secret, String userId, String username, Instant expiresAt) {
+        return createToken(secret, userId, username, "USER", expiresAt);
+    }
+
+    public static String createToken(String secret, String userId, String username, String role, Instant expiresAt) {
         try {
             Map<String, Object> header = new LinkedHashMap<>();
             header.put("alg", "HS256");
@@ -48,6 +56,9 @@ public final class TestJwtHelper {
             payload.put("iss", JwtTokenVerifier.EXPECTED_ISSUER);
             payload.put("sub", username);
             payload.put("uid", userId);
+            if (role != null && !role.isBlank()) {
+                payload.put("role", role);
+            }
             payload.put("iat", Instant.now().getEpochSecond());
             payload.put("exp", expiresAt.getEpochSecond());
 

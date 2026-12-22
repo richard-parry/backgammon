@@ -14,5 +14,6 @@
     <modules>
         <module>auth-service</module>
         <module>backend</module>
+        <module>mat-importer</module>
     </modules>
 </project>

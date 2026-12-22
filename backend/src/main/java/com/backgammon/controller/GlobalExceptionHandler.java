@@ -1,6 +1,7 @@
 package com.backgammon.controller;
 
 import com.backgammon.logging.MatchLogger;
+import com.backgammon.persistence.service.DuplicateMatImportException;
 import com.backgammon.service.GameNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,17 @@ public class GlobalExceptionHandler {
     public Map<String, String> handleNotFound(GameNotFoundException ex, HttpServletRequest request) {
         logForRequest(request, ex);
         return Map.of("error", ex.getMessage());
+    }
+
+    @ExceptionHandler(DuplicateMatImportException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleDuplicateImport(DuplicateMatImportException ex, HttpServletRequest request) {
+        logForRequest(request, ex);
+        return Map.of(
+                "status", "ALREADY_IMPORTED",
+                "existingMatchId", ex.getExistingMatchId() != null ? ex.getExistingMatchId() : "",
+                "error", ex.getMessage() != null ? ex.getMessage() : "Match has already been imported."
+        );
     }
 
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})

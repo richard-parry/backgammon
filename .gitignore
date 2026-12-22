@@ -24,8 +24,7 @@ hs_err_pid*
 replay_pid*
 
 # Maven build output
-backend/target/
-auth-service/target/
+target/
 
 # Frontend build & dependencies
 frontend/node_modules/

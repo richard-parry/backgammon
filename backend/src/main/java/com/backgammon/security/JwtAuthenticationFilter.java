@@ -34,11 +34,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith(BEARER_PREFIX)) {
             String token = header.substring(BEARER_PREFIX.length()).trim();
             jwtTokenVerifier.verify(token).ifPresent(user -> {
+                List<SimpleGrantedAuthority> authorities = user.isSystem()
+                        ? List.of(
+                                new SimpleGrantedAuthority("ROLE_SYSTEM"),
+                                new SimpleGrantedAuthority("ROLE_USER")
+                        )
+                        : List.of(new SimpleGrantedAuthority("ROLE_USER"));
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(
                                 user,
                                 null,
-                                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                                authorities
                         );
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
