@@ -1,0 +1,151 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:ui="jakarta.faces.facelets">
+    <div class="board analysis-board">
+        <div class="board-half">
+            <div class="point-row">
+                <ui:repeat value="#{matchHistoryBean.topLeftPoints}" var="pt">
+                    <div class="point analysis-point point-top #{pt mod 2 eq 0 ? 'point-dark' : 'point-light'}"
+                         data-point-idx="#{pt}" data-is-top="true">
+                        <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" styleClass="point-number analysis-point-number">
+                            #{matchHistoryBean.formatPointNumber(pt)}
+                        </h:panelGroup>
+                        <div class="checker-stack stack-top">
+                            <ui:repeat value="#{matchHistoryBean.getAnalysisCheckers(pt)}" var="ch">
+                                <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                    <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                </div>
+                            </ui:repeat>
+                        </div>
+                    </div>
+                </ui:repeat>
+            </div>
+
+            <h:panelGroup rendered="#{matchHistoryBean.evalTab eq 'checker' and matchHistoryBean.selectedMove ne null and matchHistoryBean.selectedMove.checkerMove and ((matchHistoryBean.selectedMove.player eq 'BLACK' and not matchHistoryBean.flipped) or (matchHistoryBean.selectedMove.player eq 'WHITE' and matchHistoryBean.flipped))}"
+                          layout="block" styleClass="board-dice-overlay analysis-dice-overlay">
+                <ui:repeat value="#{matchHistoryBean.staticDiceVisuals}" var="die">
+                    <div class="graphical-die #{matchHistoryBean.selectedMove.player eq 'BLACK' ? 'die-black' : 'die-white'}">
+                        <div class="pip-grid">
+                            <ui:repeat value="#{die.pipCells}" var="on"><span class="pip #{on ? 'pip-visible' : ''}"></span></ui:repeat>
+                        </div>
+                    </div>
+                </ui:repeat>
+            </h:panelGroup>
+
+            <div class="point-row">
+                <ui:repeat value="#{matchHistoryBean.bottomLeftPoints}" var="pt">
+                    <div class="point analysis-point point-bottom #{pt mod 2 eq 0 ? 'point-dark' : 'point-light'}"
+                         data-point-idx="#{pt}" data-is-top="false">
+                        <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" styleClass="point-number analysis-point-number">
+                            #{matchHistoryBean.formatPointNumber(pt)}
+                        </h:panelGroup>
+                        <div class="checker-stack stack-bottom">
+                            <ui:repeat value="#{matchHistoryBean.getAnalysisCheckers(pt)}" var="ch">
+                                <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                    <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                </div>
+                            </ui:repeat>
+                        </div>
+                    </div>
+                </ui:repeat>
+            </div>
+        </div>
+
+        <div class="bar analysis-bar">
+            <div class="bar-cube-slot bar-cube-top"></div>
+            <div class="bar-section analysis-bar-section" data-bar-side="#{matchHistoryBean.topPlayer}">
+                <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" styleClass="analysis-pip">
+                    #{matchHistoryBean.topPlayer eq 'WHITE' ? matchHistoryBean.selectedMove.whitePipCount : matchHistoryBean.selectedMove.blackPipCount}
+                </h:panelGroup>
+                <ui:repeat value="#{matchHistoryBean.getAnalysisBarCheckers(matchHistoryBean.topPlayer)}" var="ch">
+                    <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}"></div>
+                </ui:repeat>
+            </div>
+            <div class="bar-middle">
+                <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null and matchHistoryBean.selectedMove.cubeOwner eq null}" layout="block" styleClass="analysis-cube analysis-cube-mid analysis-cube-centered">
+                    <span>#{matchHistoryBean.selectedMove.cubeValue eq 1 ? '64' : matchHistoryBean.selectedMove.cubeValue}</span>
+                </h:panelGroup>
+            </div>
+            <div class="bar-section analysis-bar-section" data-bar-side="#{matchHistoryBean.bottomPlayer}">
+                <ui:repeat value="#{matchHistoryBean.getAnalysisBarCheckers(matchHistoryBean.bottomPlayer)}" var="ch">
+                    <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}"></div>
+                </ui:repeat>
+                <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" styleClass="analysis-pip">
+                    #{matchHistoryBean.bottomPlayer eq 'WHITE' ? matchHistoryBean.selectedMove.whitePipCount : matchHistoryBean.selectedMove.blackPipCount}
+                </h:panelGroup>
+            </div>
+            <div class="bar-cube-slot bar-cube-bottom"></div>
+        </div>
+
+        <div class="board-half">
+            <div class="point-row">
+                <ui:repeat value="#{matchHistoryBean.topRightPoints}" var="pt">
+                    <div class="point analysis-point point-top #{pt mod 2 eq 0 ? 'point-dark' : 'point-light'}"
+                         data-point-idx="#{pt}" data-is-top="true">
+                        <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" styleClass="point-number analysis-point-number">
+                            #{matchHistoryBean.formatPointNumber(pt)}
+                        </h:panelGroup>
+                        <div class="checker-stack stack-top">
+                            <ui:repeat value="#{matchHistoryBean.getAnalysisCheckers(pt)}" var="ch">
+                                <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                    <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                </div>
+                            </ui:repeat>
+                        </div>
+                    </div>
+                </ui:repeat>
+            </div>
+
+            <h:panelGroup rendered="#{matchHistoryBean.evalTab eq 'checker' and matchHistoryBean.selectedMove ne null and matchHistoryBean.selectedMove.checkerMove and ((matchHistoryBean.selectedMove.player eq 'WHITE' and not matchHistoryBean.flipped) or (matchHistoryBean.selectedMove.player eq 'BLACK' and matchHistoryBean.flipped))}"
+                          layout="block" styleClass="board-dice-overlay analysis-dice-overlay">
+                <ui:repeat value="#{matchHistoryBean.staticDiceVisuals}" var="die">
+                    <div class="graphical-die #{matchHistoryBean.selectedMove.player eq 'BLACK' ? 'die-black' : 'die-white'}">
+                        <div class="pip-grid">
+                            <ui:repeat value="#{die.pipCells}" var="on"><span class="pip #{on ? 'pip-visible' : ''}"></span></ui:repeat>
+                        </div>
+                    </div>
+                </ui:repeat>
+            </h:panelGroup>
+
+            <div class="point-row">
+                <ui:repeat value="#{matchHistoryBean.bottomRightPoints}" var="pt">
+                    <div class="point analysis-point point-bottom #{pt mod 2 eq 0 ? 'point-dark' : 'point-light'}"
+                         data-point-idx="#{pt}" data-is-top="false">
+                        <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" styleClass="point-number analysis-point-number">
+                            #{matchHistoryBean.formatPointNumber(pt)}
+                        </h:panelGroup>
+                        <div class="checker-stack stack-bottom">
+                            <ui:repeat value="#{matchHistoryBean.getAnalysisCheckers(pt)}" var="ch">
+                                <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                    <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                </div>
+                            </ui:repeat>
+                        </div>
+                    </div>
+                </ui:repeat>
+            </div>
+        </div>
+    </div>
+
+    <div class="bear-off-tray analysis-bear-off">
+        <div class="rack-section" data-bearoff-side="#{matchHistoryBean.topPlayer}">
+            <div class="rack-slot">
+                <h:panelGroup rendered="#{matchHistoryBean.getAnalysisOffCount(matchHistoryBean.topPlayer) le 8}" layout="block" styleClass="rack-stack">
+                    <ui:repeat value="#{matchHistoryBean.getRackRange(matchHistoryBean.getAnalysisOffCount(matchHistoryBean.topPlayer))}" var="i">
+                        <div class="rack-checker #{matchHistoryBean.topPlayer eq 'WHITE' ? 'rack-checker-white' : 'rack-checker-black'}"></div>
+                    </ui:repeat>
+                </h:panelGroup>
+            </div>
+        </div>
+        <div class="rack-divider"></div>
+        <div class="rack-section" data-bearoff-side="#{matchHistoryBean.bottomPlayer}">
+            <div class="rack-slot">
+                <h:panelGroup rendered="#{matchHistoryBean.getAnalysisOffCount(matchHistoryBean.bottomPlayer) le 8}" layout="block" styleClass="rack-stack">
+                    <ui:repeat value="#{matchHistoryBean.getRackRange(matchHistoryBean.getAnalysisOffCount(matchHistoryBean.bottomPlayer))}" var="i">
+                        <div class="rack-checker #{matchHistoryBean.bottomPlayer eq 'WHITE' ? 'rack-checker-white' : 'rack-checker-black'}"></div>
+                    </ui:repeat>
+                </h:panelGroup>
+            </div>
+        </div>
+    </div>
+</ui:composition>

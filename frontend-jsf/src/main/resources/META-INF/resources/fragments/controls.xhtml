@@ -1,0 +1,59 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <div class="controls">
+        <div class="turn-info">
+            <span class="turn-badge #{playBean.game.currentTurn eq 'WHITE' ? 'badge-white' : 'badge-black'}">
+                #{playBean.activeBadgeText}
+            </span>
+            <span class="status-text">#{playBean.statusText}</span>
+        </div>
+
+        <div class="match-scoreboard" aria-label="Match scoreboard">
+            <span class="score-meta" title="#{playBean.game.crawfordGame ? 'Crawford game' : ''}">
+                #{playBean.scoreMetaText}
+            </span>
+            <div class="score-chips">
+                <span class="score-chip">
+                    <span class="dot dot-white"></span> #{playBean.game.whiteScore}
+                </span>
+                <span class="score-sep">–</span>
+                <span class="score-chip">
+                    <span class="dot dot-black"></span> #{playBean.game.blackScore}
+                </span>
+            </div>
+        </div>
+
+        <div class="action-buttons">
+            <h:commandLink rendered="#{playBean.game.status eq 'GAME_OVER'}"
+                           action="#{playBean.startNextGame}"
+                           styleClass="btn btn-primary">
+                <f:ajax render=":playForm:playRoot" />
+                Next Game
+            </h:commandLink>
+
+            <h:commandLink action="#{playBean.openStudyReport}"
+                           styleClass="btn #{(playBean.game.status eq 'FINISHED' or playBean.game.status eq 'GAME_OVER') ? 'btn-primary' : ''}">
+                <f:ajax render=":playForm:playRoot" />
+                Study Report
+            </h:commandLink>
+
+            <h:commandLink action="#{playBean.openResignModal}"
+                           styleClass="btn #{playBean.resignDisabled ? 'disabled-link' : ''}">
+                <f:ajax render=":playForm:playRoot" />
+                Resign
+            </h:commandLink>
+
+            <h:commandLink action="#{playBean.resetGame}" styleClass="btn">
+                <f:ajax render=":playForm:playRoot" />
+                Reset
+            </h:commandLink>
+
+            <h:commandLink action="#{playBean.openNewMatchModal}" styleClass="btn">
+                <f:ajax render=":playForm:playRoot" />
+                New Match
+            </h:commandLink>
+        </div>
+    </div>
+</ui:composition>

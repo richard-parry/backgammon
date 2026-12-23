@@ -1,0 +1,228 @@
+@if (authChecking()) {
+  <div class="auth-page">
+    <div class="loading-box">Checking authentication session...</div>
+  </div>
+} @else if (!authUser()) {
+  <app-auth-screen [notice]="authNotice()" (authenticated)="handleAuthenticated($event)" />
+} @else {
+  <div class="app" [class.app-with-analysis]="analysisEnabled() || activePage() === 'analysis'">
+    <header class="app-header">
+      <div class="header-brand-group">
+        <h1>Backgammon</h1>
+        <nav class="segmented-control header-nav-toggle" aria-label="Primary navigation">
+          <button
+            type="button"
+            class="segmented-btn"
+            [class.segmented-btn-active]="activePage() === 'play'"
+            (click)="activePage.set('play')"
+          >
+            Play
+          </button>
+          <button
+            type="button"
+            class="segmented-btn"
+            [class.segmented-btn-active]="activePage() === 'analysis'"
+            (click)="activePage.set('analysis')"
+          >
+            Analysis
+          </button>
+        </nav>
+      </div>
+
+      <div class="header-actions">
+        <div class="segmented-control header-mode-toggle" role="group" aria-label="Player mode">
+          <button
+            type="button"
+            class="segmented-btn"
+            [class.segmented-btn-active]="gameMode() === 'ONE_PLAYER'"
+            (click)="handleChangeGameMode('ONE_PLAYER')"
+            [disabled]="loading()"
+          >
+            1 Player
+          </button>
+          <button
+            type="button"
+            class="segmented-btn"
+            [class.segmented-btn-active]="gameMode() === 'TWO_PLAYER'"
+            (click)="handleChangeGameMode('TWO_PLAYER')"
+            [disabled]="loading()"
+          >
+            2 Players
+          </button>
+        </div>
+        @if (game(); as g) {
+          <span class="game-id">Game ID: {{ g.id.slice(0, 8) }}</span>
+        }
+        <span class="user-badge" [title]="'Signed in as ' + authUser()!.username">{{ authUser()!.username }}</span>
+        <button type="button" class="btn sign-out-btn" (click)="handleSignOut()" [disabled]="loading()">
+          Sign Out
+        </button>
+        <app-options-menu
+          [soundEnabled]="soundEnabled()"
+          [boardTheme]="boardTheme()"
+          [coachingMode]="coachingMode()"
+          [blunderThreshold]="blunderThreshold()"
+          [gameMode]="gameMode()"
+          [cpuLevel]="cpuLevel()"
+          [matchLength]="matchLength()"
+          [activeMatchLength]="game()?.matchLength ?? matchLength()"
+          [matchStarted]="game()?.matchStarted ?? false"
+          [hasGameActions]="game() !== null"
+          [disabled]="loading()"
+          (toggleSound)="handleToggleSound()"
+          (boardThemeChange)="handleChangeBoardTheme($event)"
+          (coachingModeChange)="handleChangeCoachingMode($event)"
+          (blunderThresholdChange)="handleChangeBlunderThreshold($event)"
+          (gameModeChange)="handleChangeGameMode($event)"
+          (cpuLevelChange)="handleChangeCpuLevel($event)"
+          (matchLengthChange)="handleChangeMatchLength($event)"
+          (exportMat)="handleExportMat()"
+          (openStudyReport)="handleOpenStudyReport()"
+        />
+      </div>
+    </header>
+
+    @if (error()) {
+      <div class="error-banner" role="alert">
+        <span class="error-banner-text">{{ error() }}</span>
+        <div class="error-banner-actions">
+          <button type="button" class="btn error-action-btn" (click)="handleRecoverFromError()" [disabled]="loading()">
+            Retry / Sync
+          </button>
+          <button type="button" class="btn error-action-btn" (click)="error.set(null)">Dismiss</button>
+        </div>
+      </div>
+    }
+
+    @if (activePage() === 'analysis') {
+      <app-match-history-page
+        [boardTheme]="activeBoardTheme()"
+        [authUsername]="authUser()!.username"
+        (boardThemeChange)="handleChangeBoardTheme($event)"
+      />
+    } @else if (game(); as g) {
+      <app-controls
+        [game]="g"
+        [loading]="loading()"
+        [isCpuTurn]="isCpuTurn()"
+        (reset)="handleReset()"
+        (newGame)="newMatchModalOpen.set(true)"
+        (nextGame)="handleNextGame()"
+        (openResign)="resignRejection.set(null); resignModalOpen.set(true)"
+        (openStudyReport)="handleOpenStudyReport()"
+      />
+
+      <div class="game-main" [class.game-main-with-analysis]="analysisEnabled()">
+        <app-board
+          [game]="g"
+          [boardTheme]="activeBoardTheme()"
+          [selectedFrom]="selectedFrom()"
+          [disabled]="interactionPaused()"
+          [rollAnimKey]="rollAnimKey()"
+          [canRoll]="canRoll()"
+          [canDouble]="canDouble()"
+          [showDoubleResponse]="showDoubleResponse()"
+          [isCpuTurn]="isCpuTurn()"
+          [loading]="loading()"
+          [previewBoard]="activePreview().board"
+          [previewLabel]="activePreview().label"
+          [mistakePrompt]="
+            analysisEnabled() && pendingRedoDecision() && analysis() && analysis()!.isMistake
+              ? { analysis: analysis()!, canRedoTurn: g.canRedoTurn, showCorrectMove: showCorrectMove() }
+              : null
+          "
+          [cpuOutcomeNotice]="cpuOutcomeNotice()"
+          (selectPoint)="handleSelectPoint($event)"
+          (roll)="handleRoll()"
+          (doubleOffered)="handleOfferDouble()"
+          (respondDouble)="handleRespondDouble($event)"
+          (undo)="handleUndo()"
+          (confirm)="handleConfirm()"
+          (exitPreview)="previewMode.set('live'); studyMomentPreview.set(null)"
+          (redoMove)="handleRedoMove()"
+          (keepMove)="handleKeepMove()"
+          (toggleShowCorrectMove)="handleToggleShowCorrectMove()"
+          (outcomeNextGame)="handleNextGame()"
+          (outcomeNewMatch)="newMatchModalOpen.set(true)"
+        />
+
+        @if (analysisEnabled()) {
+          <app-analysis-panel
+            [coachingMode]="coachingMode()"
+            [analysis]="analysis()"
+            [loading]="analysisLoading()"
+            [error]="analysisError()"
+            [suggestion]="suggestion()"
+            [suggestionLoading]="suggestionLoading()"
+            [suggestionError]="suggestionError()"
+            [showSuggestedMove]="showSuggestedMove()"
+            [doubleSuggestion]="doubleSuggestion()"
+            [doubleSuggestionLoading]="doubleSuggestionLoading()"
+            [doubleSuggestionError]="doubleSuggestionError()"
+            [showSuggestedDouble]="showSuggestedDouble()"
+            [waitingForDoubleResponse]="g.status === 'WAITING_FOR_DOUBLE_RESPONSE' && !isCpuTurn()"
+            [waitingForConfirm]="g.status === 'WAITING_FOR_CONFIRM'"
+            [isCpuTurn]="isCpuTurn()"
+            [previewMode]="previewMode()"
+            [stats]="sessionStats()"
+            [showCorrectMove]="showCorrectMove()"
+            (coachingModeChange)="handleChangeCoachingMode($event)"
+            (toggleShowSuggestedMove)="handleToggleShowSuggestedMove()"
+            (retrySuggest)="retrySuggestMove()"
+            (toggleShowSuggestedDouble)="showSuggestedDouble.set(!showSuggestedDouble())"
+            (retryDoubleSuggest)="retrySuggestDouble()"
+            (previewModeChange)="previewMode.set($event)"
+            (toggleShowCorrectMove)="handleToggleShowCorrectMove()"
+            (retryAnalyze)="retryAnalyze()"
+            (exportMat)="handleExportMat()"
+            (openStudyReport)="handleOpenStudyReport()"
+          />
+        }
+      </div>
+    } @else {
+      <div class="loading-box">Connecting to Backgammon backend...</div>
+    }
+
+    <app-new-match-modal
+      [open]="newMatchModalOpen()"
+      [initialGameMode]="gameMode()"
+      [initialCpuLevel]="cpuLevel()"
+      [defaultMatchLength]="matchLength()"
+      [loading]="loading()"
+      (cancel)="newMatchModalOpen.set(false)"
+      (startMatch)="startNewGame($event)"
+    />
+
+    <app-resign-modal
+      [open]="resignModalOpen()"
+      [game]="game()"
+      [loading]="loading()"
+      [rejectionMessage]="resignRejection()"
+      (cancel)="resignModalOpen.set(false); resignRejection.set(null)"
+      (confirmResign)="handleResign($event)"
+    />
+
+    <app-match-study-report-modal
+      [open]="studyReportOpen()"
+      [game]="game()"
+      [report]="studyReport()"
+      [loading]="studyReportLoading()"
+      [error]="studyReportError()"
+      [selectedModel]="studyModel()"
+      [selectedPlayer]="studyPlayer()"
+      [selectedScope]="studyScope()"
+      [selectedFromDate]="studyFromDate()"
+      [chatMessages]="studyChatMessages()"
+      [chatLoading]="studyChatLoading()"
+      [chatError]="studyChatError()"
+      (modelChange)="studyModel.set($event)"
+      (playerChange)="studyPlayer.set($event)"
+      (scopeChange)="studyScope.set($event)"
+      (fromDateChange)="studyFromDate.set($event)"
+      (generate)="handleGenerateStudyReport($event)"
+      (close)="studyReportOpen.set(false)"
+      (inspectMoment)="handleInspectStudyMoment($event)"
+      (askFollowUp)="handleAskStudyFollowUp($event)"
+    />
+  </div>
+}

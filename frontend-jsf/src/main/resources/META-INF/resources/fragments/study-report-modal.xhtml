@@ -1,0 +1,371 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <h:panelGroup rendered="#{playBean.studyReportOpen and playBean.game ne null}" layout="block" styleClass="modal-backdrop study-modal-backdrop">
+        <div class="modal-card study-modal-card" role="dialog" aria-modal="true">
+            <div class="study-header">
+                <div class="study-header-left">
+                    <div class="study-title-row">
+                        <h2>Study Report &amp; Match Trends</h2>
+                        <h:panelGroup rendered="#{playBean.studyReport ne null}"
+                                      styleClass="study-provider-badge #{playBean.studyReport.provider eq 'gemini' ? 'provider-gemini' : 'provider-local'}">
+                            #{playBean.studyReport.provider eq 'gemini' ? playBean.formatModelLabel(playBean.studyReport.model) : 'Local GNUbg Fallback'}
+                        </h:panelGroup>
+                    </div>
+                    <p class="modal-subtitle">Cumulative GNU Backgammon analysis &amp; Gemini 4 coaching.</p>
+                </div>
+
+                <div class="study-header-controls">
+                    <div class="segmented-control">
+                        <h:commandLink action="#{playBean.setStudyModel('gemini-4-hydrogen')}"
+                                       styleClass="segmented-btn #{playBean.studyModel eq 'gemini-4-hydrogen' ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />Fast · Hydrogen
+                        </h:commandLink>
+                        <h:commandLink action="#{playBean.setStudyModel('gemini-4-neon')}"
+                                       styleClass="segmented-btn #{playBean.studyModel eq 'gemini-4-neon' ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />Deep · Neon
+                        </h:commandLink>
+                    </div>
+
+                    <h:panelGroup rendered="#{playBean.game.gameMode eq 'TWO_PLAYER'}" styleClass="segmented-control" layout="block">
+                        <h:commandLink action="#{playBean.setStudyPlayer('WHITE')}"
+                                       styleClass="segmented-btn #{playBean.studyPlayer eq 'WHITE' ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />White
+                        </h:commandLink>
+                        <h:commandLink action="#{playBean.setStudyPlayer('BLACK')}"
+                                       styleClass="segmented-btn #{playBean.studyPlayer eq 'BLACK' ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />Black
+                        </h:commandLink>
+                    </h:panelGroup>
+
+                    <h:commandLink action="#{playBean.generateStudyReport}" styleClass="btn">
+                        <f:ajax render=":playForm:playRoot" />#{playBean.studyReport ne null ? 'Regenerate' : 'Generate'}
+                    </h:commandLink>
+
+                    <h:panelGroup rendered="#{playBean.studyReport ne null}">
+                        <a class="btn" href="#{request.contextPath}/downloads/study-report.md">Download .md</a>
+                    </h:panelGroup>
+
+                    <h:commandLink action="#{playBean.closeStudyReport}" styleClass="btn">
+                        <f:passThroughAttribute name="data-escape-close" value="true" />
+                        <f:ajax render=":playForm:playRoot" />Close
+                    </h:commandLink>
+                </div>
+            </div>
+
+            <div class="study-scope-bar">
+                <div class="study-scope-group">
+                    <span class="study-scope-label">Matches:</span>
+                    <div class="study-scope-pills">
+                        <ui:repeat value="#{playBean.studyCountOptions}" var="opt">
+                            <h:commandLink action="#{playBean.selectStudyScope(opt.value)}"
+                                           styleClass="preview-btn #{playBean.studyScope eq opt.value ? 'preview-btn-active' : ''}">
+                                <f:ajax render=":playForm:playRoot" />#{opt.label}
+                            </h:commandLink>
+                        </ui:repeat>
+                    </div>
+                </div>
+                <div class="study-scope-group">
+                    <span class="study-scope-label">Period:</span>
+                    <div class="study-scope-pills">
+                        <ui:repeat value="#{playBean.studyDateOptions}" var="opt">
+                            <h:commandLink action="#{playBean.selectStudyScope(opt.value)}"
+                                           styleClass="preview-btn #{playBean.studyScope eq opt.value ? 'preview-btn-active' : ''}">
+                                <f:ajax render=":playForm:playRoot" />#{opt.label}
+                            </h:commandLink>
+                        </ui:repeat>
+                        <h:panelGroup rendered="#{playBean.studyScope eq 'FROM_DATE'}" layout="block" styleClass="study-date-picker-wrap">
+                            <h:inputText value="#{playBean.studyFromDate}" styleClass="study-date-input">
+                                <f:passThroughAttribute name="type" value="date" />
+                            </h:inputText>
+                            <h:commandLink action="#{playBean.generateStudyReport}" styleClass="preview-btn preview-btn-active">
+                                <f:ajax execute="@form" render=":playForm:playRoot" />Apply
+                            </h:commandLink>
+                        </h:panelGroup>
+                    </div>
+                </div>
+            </div>
+
+            <h:panelGroup rendered="#{not empty playBean.studyReportError}" layout="block" styleClass="analysis-error">
+                <span>#{playBean.studyReportError}</span>
+                <h:commandLink action="#{playBean.generateStudyReport}" styleClass="btn error-action-btn">
+                    <f:ajax render=":playForm:playRoot" />Retry
+                </h:commandLink>
+            </h:panelGroup>
+
+            <h:panelGroup rendered="#{playBean.studyReport ne null}" layout="block" styleClass="study-content">
+                <h:panelGroup rendered="#{not empty playBean.studyReport.fallbackNotice}" layout="block" styleClass="study-fallback-banner">
+                    <strong>Offline / Fallback Mode:</strong> #{playBean.studyReport.fallbackNotice}
+                </h:panelGroup>
+
+                <div class="study-stats-strip">
+                    <div class="study-stat-tile study-stat-pr">
+                        <span class="stat-label">Estimated PR</span>
+                        <span class="study-pr-val"><h:outputText value="#{playBean.studyReport.stats.estimatedPr}"><f:convertNumber pattern="0.0" /></h:outputText></span>
+                        <span class="study-tier-label">#{playBean.studyReport.stats.skillTier}</span>
+                    </div>
+                    <div class="study-stat-tile">
+                        <span class="stat-label">Matches</span>
+                        <span class="study-stat-num">#{playBean.studyReport.matchesAnalyzed}</span>
+                        <h:panelGroup rendered="#{playBean.studyReport.multiMatch}" styleClass="study-sub-meta">
+                            #{playBean.studyReport.matchesWon}W–#{playBean.studyReport.matchesLost}L
+                        </h:panelGroup>
+                    </div>
+                    <div class="study-stat-tile">
+                        <span class="stat-label">Turns Analyzed</span>
+                        <span class="study-stat-num">#{playBean.studyReport.stats.totalTurnsAnalyzed}</span>
+                    </div>
+                    <div class="study-stat-tile">
+                        <span class="stat-label">Best Moves</span>
+                        <span class="study-stat-num study-num-good">#{playBean.studyReport.stats.bestMoveCount} <small>(#{playBean.studyReport.stats.bestMovePct}%)</small></span>
+                    </div>
+                    <div class="study-stat-tile">
+                        <span class="stat-label">Blunders</span>
+                        <span class="study-stat-num #{playBean.studyReport.stats.totalBlunders gt 0 ? 'stat-danger' : ''}">#{playBean.studyReport.stats.totalBlunders}</span>
+                    </div>
+                    <div class="study-stat-tile">
+                        <span class="stat-label">Avg Eq Loss</span>
+                        <span class="study-stat-num"><h:outputText value="#{playBean.studyReport.stats.averageEquityLoss}"><f:convertNumber pattern="0.0000" /></h:outputText></span>
+                    </div>
+                </div>
+
+                <div class="study-summary-box">
+                    <h3 class="study-headline">#{playBean.studyReport.headline}</h3>
+                    <p class="study-exec-summary">#{playBean.studyReport.executiveSummary}</p>
+                    <h:panelGroup rendered="#{not empty playBean.studyReport.nextMatchFocus}" layout="block" styleClass="study-next-focus">
+                        <strong>Next Match Focus:</strong> #{playBean.studyReport.nextMatchFocus}
+                    </h:panelGroup>
+                </div>
+
+                <div class="analysis-tabs study-tabs">
+                    <h:commandLink action="#{playBean.setStudyTab('trends')}" styleClass="analysis-tab #{playBean.studyTab eq 'trends' ? 'analysis-tab-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Trends#{playBean.studyReport.multiMatch ? ' ('.concat(playBean.studyReport.matchesAnalyzed).concat(')') : ''}
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.setStudyTab('overview')}" styleClass="analysis-tab #{playBean.studyTab eq 'overview' ? 'analysis-tab-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Overview &amp; Leaks
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.setStudyTab('moments')}" styleClass="analysis-tab #{playBean.studyTab eq 'moments' ? 'analysis-tab-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Key Moments (#{playBean.studyReport.keyMoments.size()})
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.setStudyTab('plan')}" styleClass="analysis-tab #{playBean.studyTab eq 'plan' ? 'analysis-tab-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Study Plan (#{playBean.studyReport.studyPlan.size()})
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.setStudyTab('coach')}" styleClass="analysis-tab #{playBean.studyTab eq 'coach' ? 'analysis-tab-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Ask Coach
+                    </h:commandLink>
+                </div>
+
+                <div class="study-tab-panel">
+                    <!-- Trends Tab -->
+                    <h:panelGroup rendered="#{playBean.studyTab eq 'trends' and playBean.studyReport.trends ne null}" layout="block" styleClass="study-trends-tab">
+                        <div class="study-trend-banner">
+                            <div class="study-trend-banner-top">
+                                <span class="#{playBean.trendPillClass(playBean.studyReport.trends.overallDirection)}">
+                                    #{playBean.trendPillLabel(playBean.studyReport.trends.overallDirection)}
+                                </span>
+                                <h:panelGroup rendered="#{playBean.studyReport.multiMatch}" layout="block" styleClass="study-trend-metrics">
+                                    <span class="meta-pill">PR: <h:outputText value="#{playBean.studyReport.trends.earlierPr}"><f:convertNumber pattern="0.0" /></h:outputText> → <h:outputText value="#{playBean.studyReport.trends.recentPr}"><f:convertNumber pattern="0.0" /></h:outputText></span>
+                                    <span class="meta-pill">Blunders: <h:outputText value="#{playBean.studyReport.trends.earlierBlunderRatePct}"><f:convertNumber pattern="0.0" /></h:outputText>% → <h:outputText value="#{playBean.studyReport.trends.recentBlunderRatePct}"><f:convertNumber pattern="0.0" /></h:outputText>%</span>
+                                </h:panelGroup>
+                            </div>
+                            <p class="study-trend-summary-text">#{playBean.studyReport.trends.trendSummary}</p>
+                        </div>
+
+                        <h:panelGroup rendered="#{playBean.studyReport.multiMatch}" layout="block">
+                            <div class="study-trend-columns">
+                                <div class="study-trend-col">
+                                    <h4 class="trend-heading-up">Getting Better</h4>
+                                    <ui:repeat value="#{playBean.studyReport.trends.improvingHighlights}" var="item">
+                                        <div class="study-trend-card study-trend-card-up">
+                                            <div class="study-trend-card-title">#{item.area}</div>
+                                            <p class="study-leak-text">#{item.summary}</p>
+                                            <div class="study-trend-evidence">#{item.evidence}</div>
+                                        </div>
+                                    </ui:repeat>
+                                </div>
+                                <div class="study-trend-col">
+                                    <h4 class="trend-heading-down">Getting Worse</h4>
+                                    <ui:repeat value="#{playBean.studyReport.trends.worseningAlerts}" var="item">
+                                        <div class="study-trend-card study-trend-card-down">
+                                            <div class="study-trend-card-title">#{item.area}</div>
+                                            <p class="study-leak-text">#{item.summary}</p>
+                                            <div class="study-trend-evidence">#{item.evidence}</div>
+                                            <p class="study-leak-fix"><strong>Fix:</strong> #{item.action}</p>
+                                        </div>
+                                    </ui:repeat>
+                                </div>
+                            </div>
+
+                            <h:panelGroup rendered="#{not empty playBean.prChartPath}" layout="block" styleClass="study-chart-card">
+                                <div class="study-chart-header">
+                                    <h4>PR Over Time</h4>
+                                    <span class="study-muted-text">Lower PR is better</span>
+                                </div>
+                                <svg viewBox="0 0 640 165" class="study-pr-chart" role="img" aria-label="Estimated PR trend">
+                                    <line x1="40" y1="18" x2="40" y2="139" stroke="#574c42" stroke-width="1" />
+                                    <line x1="40" y1="139" x2="622" y2="139" stroke="#574c42" stroke-width="1" />
+                                    <line x1="40" y1="#{playBean.prChartAvgY}" x2="622" y2="#{playBean.prChartAvgY}" stroke="#f0b429" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.7" />
+                                    <text x="34" y="22" text-anchor="end" font-size="10" fill="#b8aea2">#{playBean.prChartMaxLabel}</text>
+                                    <text x="34" y="142" text-anchor="end" font-size="10" fill="#b8aea2">0</text>
+                                    <path d="#{playBean.prChartPath}" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+                                </svg>
+                            </h:panelGroup>
+
+                            <div class="study-section-card">
+                                <h4>Match History (#{playBean.studyReport.matchTimeline.size()})</h4>
+                                <div class="study-match-table-wrap">
+                                    <table class="features-table study-match-table">
+                                        <thead><tr><th>Date</th><th>Match</th><th>Opponent</th><th>Score</th><th>Turns</th><th>PR</th><th>Blunders</th></tr></thead>
+                                        <tbody>
+                                            <ui:repeat value="#{playBean.reversedMatchTimeline}" var="m">
+                                                <tr>
+                                                    <td>#{m.shortDate}</td>
+                                                    <td><code>#{m.shortId}</code></td>
+                                                    <td>#{m.opponentName}</td>
+                                                    <td>#{m.whiteScore}–#{m.blackScore}</td>
+                                                    <td>#{m.turnsAnalyzed}</td>
+                                                    <td><strong><h:outputText value="#{m.estimatedPr}"><f:convertNumber pattern="0.0" /></h:outputText></strong></td>
+                                                    <td class="#{m.blunderCount gt 0 ? 'stat-danger' : ''}">#{m.blunderCount}</td>
+                                                </tr>
+                                            </ui:repeat>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </h:panelGroup>
+                    </h:panelGroup>
+
+                    <!-- Overview Tab -->
+                    <h:panelGroup rendered="#{playBean.studyTab eq 'overview'}" layout="block" styleClass="study-overview-grid">
+                        <div class="study-section-card">
+                            <h4>Strengths</h4>
+                            <ul class="study-list">
+                                <ui:repeat value="#{playBean.studyReport.strengths}" var="s"><li>#{s}</li></ui:repeat>
+                            </ul>
+                            <h4 style="margin-top:1rem;">Doubling Cube Feedback</h4>
+                            <p class="study-cube-text">#{playBean.studyReport.cubeFeedback}</p>
+                        </div>
+                        <div class="study-section-card">
+                            <h4>Position-Type Breakdown</h4>
+                            <table class="features-table">
+                                <thead><tr><th>Type</th><th>Turns</th><th>Total Loss</th><th>Avg Loss</th><th>Blunders</th></tr></thead>
+                                <tbody>
+                                    <ui:repeat value="#{playBean.studyReport.positionTypeBreakdown}" var="p">
+                                        <tr>
+                                            <td>#{p.label}</td>
+                                            <td>#{p.turnCount}</td>
+                                            <td><h:outputText value="#{p.totalEquityLoss}"><f:convertNumber pattern="0.0000" /></h:outputText></td>
+                                            <td><h:outputText value="#{p.avgEquityLoss}"><f:convertNumber pattern="0.0000" /></h:outputText></td>
+                                            <td class="#{p.blunderCount gt 0 ? 'stat-danger' : ''}">#{p.blunderCount}</td>
+                                        </tr>
+                                    </ui:repeat>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="study-leaks-section">
+                            <h4>Recurring Leaks</h4>
+                            <div class="study-leaks-grid">
+                                <ui:repeat value="#{playBean.studyReport.recurringLeaks}" var="leak">
+                                    <div class="study-leak-card">
+                                        <div class="study-leak-header">
+                                            <span class="#{playBean.severityBadgeClass(leak.severity)}">#{leak.severity}</span>
+                                            <span class="meta-pill">#{leak.category}</span>
+                                        </div>
+                                        <div class="study-leak-title">#{leak.title}</div>
+                                        <p class="study-leak-text"><strong>Evidence:</strong> #{leak.evidence}</p>
+                                        <p class="study-leak-fix"><strong>Fix:</strong> #{leak.fix}</p>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </div>
+                    </h:panelGroup>
+
+                    <!-- Key Moments Tab -->
+                    <h:panelGroup rendered="#{playBean.studyTab eq 'moments'}" layout="block" styleClass="study-moments-list">
+                        <ui:repeat value="#{playBean.studyReport.keyMoments}" var="moment">
+                            <div class="study-moment-card">
+                                <div class="study-moment-header">
+                                    <div class="study-moment-meta">
+                                        <span class="meta-pill">G#{moment.gameNumber} · Turn #{moment.turnNumber}</span>
+                                        <span class="meta-pill">Roll #{moment.diceText}</span>
+                                        <span class="meta-pill meta-pill-type">#{moment.conceptTag}</span>
+                                    </div>
+                                    <span class="study-moment-loss #{moment.equityLoss ge 0.08 ? 'loss-bad' : 'loss-mid'}">
+                                        #{playBean.formatDiff(-moment.equityLoss)}
+                                    </span>
+                                </div>
+                                <div class="study-moment-moves">
+                                    <span>Played: <code>#{moment.playedNotation}</code></span>
+                                    <span class="study-arrow">→</span>
+                                    <span>Best: <code class="code-best">#{moment.bestNotation}</code></span>
+                                </div>
+                                <p class="study-moment-takeaway">#{moment.coachTakeaway}</p>
+                                <div class="study-moment-actions">
+                                    <span class="preview-bar-label">Inspect on board:</span>
+                                    <h:commandLink action="#{playBean.inspectStudyMoment(moment, 'original')}" styleClass="preview-btn">
+                                        <f:ajax render=":playForm:playRoot" />Before
+                                    </h:commandLink>
+                                    <h:commandLink action="#{playBean.inspectStudyMoment(moment, 'played')}" styleClass="preview-btn">
+                                        <f:ajax render=":playForm:playRoot" />Played
+                                    </h:commandLink>
+                                    <h:commandLink action="#{playBean.inspectStudyMoment(moment, 'best')}" styleClass="preview-btn">
+                                        <f:ajax render=":playForm:playRoot" />Best
+                                    </h:commandLink>
+                                </div>
+                            </div>
+                        </ui:repeat>
+                    </h:panelGroup>
+
+                    <!-- Study Plan Tab -->
+                    <h:panelGroup rendered="#{playBean.studyTab eq 'plan'}" layout="block" styleClass="study-drills-grid">
+                        <ui:repeat value="#{playBean.studyReport.studyPlan}" var="drill" varStatus="st">
+                            <div class="study-drill-card">
+                                <div class="study-drill-header">
+                                    <span class="study-drill-num">Drill #{st.index + 1}</span>
+                                    <span class="meta-pill meta-pill-type">#{drill.focusArea}</span>
+                                </div>
+                                <h4 class="study-drill-title">#{drill.title}</h4>
+                                <p class="study-drill-desc">#{drill.drillDescription}</p>
+                                <div class="study-drill-goal"><strong>Goal:</strong> #{drill.goal}</div>
+                            </div>
+                        </ui:repeat>
+                    </h:panelGroup>
+
+                    <!-- Ask Coach Tab -->
+                    <h:panelGroup rendered="#{playBean.studyTab eq 'coach'}" layout="block" styleClass="study-chat-container">
+                        <h:panelGroup rendered="#{not playBean.studyReport.canAskCoach}" layout="block" styleClass="study-fallback-banner">
+                            Interactive follow-up Q&amp;A requires a live Gemini API connection. Set <code>GOOGLE_API_KEY</code> on the backend and regenerate the report.
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{playBean.studyReport.canAskCoach}" layout="block">
+                            <div class="study-quick-prompts">
+                                <ui:repeat value="#{playBean.studyQuickPrompts}" var="qp">
+                                    <h:commandLink action="#{playBean.askQuickPrompt(qp)}" styleClass="preview-btn">
+                                        <f:ajax render=":playForm:playRoot" />#{qp}
+                                    </h:commandLink>
+                                </ui:repeat>
+                            </div>
+                            <div class="study-chat-messages">
+                                <ui:repeat value="#{playBean.studyChatMessages}" var="msg">
+                                    <div class="study-chat-bubble #{msg.role eq 'user' ? 'bubble-user' : 'bubble-coach'}">
+                                        <div class="study-chat-role">#{msg.role eq 'user' ? 'You' : 'Coach · '.concat(playBean.formatModelLabel(msg.model))}</div>
+                                        <div class="study-chat-text">#{msg.text}</div>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                            <h:panelGroup rendered="#{not empty playBean.studyChatError}" layout="block" styleClass="analysis-error">
+                                #{playBean.studyChatError}
+                            </h:panelGroup>
+                            <div class="study-chat-form">
+                                <h:inputText value="#{playBean.followUpQuestion}" styleClass="study-chat-input" />
+                                <h:commandLink action="#{playBean.askStudyFollowUp}" styleClass="btn btn-primary">
+                                    <f:ajax execute="@form" render=":playForm:playRoot" />Ask
+                                </h:commandLink>
+                            </div>
+                        </h:panelGroup>
+                    </h:panelGroup>
+                </div>
+            </h:panelGroup>
+        </div>
+    </h:panelGroup>
+</ui:composition>

@@ -1,0 +1,98 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets"
+                template="/templates/layout.xhtml">
+    <f:metadata>
+        <f:viewAction action="#{playBean.ensureAuthenticated}" />
+    </f:metadata>
+
+    <ui:define name="title">Play — Backgammon (JSF)</ui:define>
+    <ui:define name="body">
+        <h:form id="playForm">
+            <h:panelGroup id="playRoot" layout="block"
+                          styleClass="app #{authBean.analysisEnabled ? 'app-with-analysis' : ''}">
+                <!-- Hidden metadata node synced by backgammon-jsf.js for sounds, dice animation, and CPU auto-step -->
+                <div id="jsfPlayState" style="display:none;"
+                     data-sound-nonce="#{playBean.soundNonce}"
+                     data-sound-type="#{playBean.lastSoundEffect}"
+                     data-roll-nonce="#{playBean.rollAnimNonce}"
+                     data-cpu-auto-step="#{playBean.shouldAutoStepCpu}"
+                     data-cpu-delay="#{playBean.cpuStepDelayMs}"></div>
+
+                <h:commandButton id="cpuStepBtn" value="step"
+                                 action="#{playBean.executeCpuStep}"
+                                 styleClass="jsf-hidden-btn">
+                    <f:passThroughAttribute name="data-cpu-step-trigger" value="true" />
+                    <f:ajax render="playRoot" />
+                </h:commandButton>
+
+                <header class="app-header">
+                    <div class="header-brand-group">
+                        <h1>Backgammon</h1>
+                        <nav class="segmented-control header-nav-toggle" aria-label="Primary navigation">
+                            <h:link outcome="/play" styleClass="segmented-btn segmented-btn-active">Play</h:link>
+                            <h:link outcome="/analysis" styleClass="segmented-btn">Analysis</h:link>
+                        </nav>
+                    </div>
+                    <div class="header-actions">
+                        <div class="segmented-control header-mode-toggle" role="group" aria-label="Player mode">
+                            <h:commandLink action="#{playBean.changeGameMode('ONE_PLAYER')}"
+                                           styleClass="segmented-btn #{authBean.gameMode eq 'ONE_PLAYER' ? 'segmented-btn-active' : ''}">
+                                <f:ajax render="playRoot" />
+                                1 Player
+                            </h:commandLink>
+                            <h:commandLink action="#{playBean.changeGameMode('TWO_PLAYER')}"
+                                           styleClass="segmented-btn #{authBean.gameMode eq 'TWO_PLAYER' ? 'segmented-btn-active' : ''}">
+                                <f:ajax render="playRoot" />
+                                2 Players
+                            </h:commandLink>
+                        </div>
+                        <h:panelGroup rendered="#{playBean.game ne null}" styleClass="game-id">
+                            Game ID: #{playBean.game.shortId}
+                        </h:panelGroup>
+                        <span class="user-badge" title="Signed in as #{authBean.currentUser.username}">
+                            #{authBean.currentUser.username}
+                        </span>
+                        <h:commandLink action="#{authBean.signOut}" styleClass="btn sign-out-btn">
+                            Sign Out
+                        </h:commandLink>
+                        <ui:include src="/fragments/options-menu.xhtml" />
+                    </div>
+                </header>
+
+                <h:panelGroup rendered="#{not empty playBean.error}" layout="block" styleClass="error-banner">
+                    <span class="error-banner-text">#{playBean.error}</span>
+                    <div class="error-banner-actions">
+                        <h:commandLink action="#{playBean.recoverFromError}" styleClass="btn error-action-btn">
+                            <f:ajax render="playRoot" />
+                            Retry / Sync
+                        </h:commandLink>
+                        <h:commandLink action="#{playBean.dismissError}" styleClass="btn error-action-btn">
+                            <f:ajax render="playRoot" />
+                            Dismiss
+                        </h:commandLink>
+                    </div>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{playBean.game ne null}" layout="block">
+                    <ui:include src="/fragments/controls.xhtml" />
+                    <div class="game-main #{authBean.analysisEnabled ? 'game-main-with-analysis' : ''}">
+                        <ui:include src="/fragments/board.xhtml" />
+                        <h:panelGroup rendered="#{authBean.analysisEnabled}" layout="block">
+                            <ui:include src="/fragments/analysis-panel.xhtml" />
+                        </h:panelGroup>
+                    </div>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{playBean.game eq null}" layout="block" styleClass="loading-box">
+                    Connecting to Backgammon backend...
+                </h:panelGroup>
+
+                <ui:include src="/fragments/new-match-modal.xhtml" />
+                <ui:include src="/fragments/resign-modal.xhtml" />
+                <ui:include src="/fragments/study-report-modal.xhtml" />
+            </h:panelGroup>
+        </h:form>
+    </ui:define>
+</ui:composition>

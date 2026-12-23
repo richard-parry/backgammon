@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:h="jakarta.faces.html"
+      xmlns:f="jakarta.faces.core"
+      xmlns:ui="jakarta.faces.facelets"
+      lang="en">
+<h:head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title><ui:insert name="title">Backgammon (JSF)</ui:insert></title>
+    <h:outputStylesheet library="css" name="backgammon.css" />
+</h:head>
+<h:body>
+    <ui:insert name="body" />
+    <h:outputScript library="js" name="backgammon-jsf.js" />
+</h:body>
+</html>

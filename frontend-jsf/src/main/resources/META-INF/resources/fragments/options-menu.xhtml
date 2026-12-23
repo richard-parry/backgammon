@@ -1,0 +1,167 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <div class="options-menu">
+        <h:commandLink action="#{authBean.toggleOptions}" styleClass="btn options-trigger">
+            <f:ajax render=":playForm:playRoot" />
+            Options
+        </h:commandLink>
+
+        <h:panelGroup rendered="#{authBean.optionsOpen}" layout="block" styleClass="options-dropdown">
+            <div class="options-heading">
+                Options
+                <h:commandLink action="#{authBean.closeOptions}" styleClass="auth-link-btn" style="float:right;font-size:0.78rem;">
+                    <f:passThroughAttribute name="data-escape-close" value="true" />
+                    <f:ajax render=":playForm:playRoot" />
+                    Close
+                </h:commandLink>
+            </div>
+
+            <div class="option-block">
+                <span class="option-title">Players</span>
+                <div class="segmented-control">
+                    <h:commandLink action="#{playBean.changeGameMode('ONE_PLAYER')}"
+                                   styleClass="segmented-btn #{authBean.gameMode eq 'ONE_PLAYER' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        1 Player
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.changeGameMode('TWO_PLAYER')}"
+                                   styleClass="segmented-btn #{authBean.gameMode eq 'TWO_PLAYER' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        2 Players
+                    </h:commandLink>
+                </div>
+                <span class="option-description">
+                    #{authBean.gameMode eq 'ONE_PLAYER' ? 'You play White; CPU plays Black.' : 'Local pass-and-play for two players.'}
+                </span>
+            </div>
+
+            <div class="options-divider"></div>
+
+            <div class="option-block">
+                <div class="option-header-inline">
+                    <span class="option-title">Default Match Length</span>
+                    <h:panelGroup rendered="#{playBean.game ne null and playBean.game.matchStarted}" styleClass="option-badge">
+                        Active locked: #{playBean.game.matchLength eq 1 ? '1 pt' : playBean.game.matchLength}#{playBean.game.matchLength eq 1 ? '' : ' pts'}
+                    </h:panelGroup>
+                </div>
+                <div class="match-length-grid">
+                    <ui:repeat value="#{authBean.matchLengthOptions}" var="len">
+                        <h:commandLink action="#{playBean.changeMatchLength(len)}"
+                                       styleClass="level-btn #{authBean.matchLength eq len ? 'level-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            #{len eq 1 ? '1 pt' : len}#{len eq 1 ? '' : ' pts'}
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </div>
+
+            <div class="options-divider"></div>
+
+            <div class="option-block #{authBean.gameMode eq 'TWO_PLAYER' ? 'option-muted' : ''}">
+                <div class="option-header-inline">
+                    <span class="option-title">CPU Level</span>
+                    <h:panelGroup rendered="#{authBean.gameMode eq 'TWO_PLAYER'}" styleClass="option-badge">
+                        Active in 1 Player mode
+                    </h:panelGroup>
+                </div>
+                <div class="cpu-level-grid">
+                    <ui:repeat value="#{authBean.cpuLevelOptions}" var="opt">
+                        <h:commandLink action="#{playBean.changeCpuLevel(opt.value)}"
+                                       styleClass="level-btn #{authBean.cpuLevel eq opt.value ? 'level-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            #{opt.label}
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+                <span class="option-description">#{authBean.selectedCpuLevelDescription}</span>
+            </div>
+
+            <div class="options-divider"></div>
+
+            <div class="option-block">
+                <span class="option-title">Board Colour</span>
+                <div class="board-theme-grid">
+                    <ui:repeat value="#{authBean.allBoardThemes}" var="theme">
+                        <h:commandLink action="#{authBean.changeBoardTheme(theme.id)}"
+                                       styleClass="theme-swatch-btn #{authBean.boardThemeId eq theme.id ? 'theme-swatch-active' : ''}"
+                                       title="#{theme.name}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="theme-swatch-preview"
+                                  style="background-color:#{theme.felt};border-color:#{theme.frame};">
+                                <span class="swatch-point swatch-point-dark" style="background-color:#{theme.pointDark};"></span>
+                                <span class="swatch-point swatch-point-light" style="background-color:#{theme.pointLight};"></span>
+                            </span>
+                            <span class="theme-swatch-name">#{theme.name}</span>
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </div>
+
+            <div class="options-divider"></div>
+
+            <div class="option-row">
+                <div class="option-text">
+                    <span class="option-title">Sound Effects</span>
+                    <span class="option-description">Dice roll, movement, hits &amp; bearing off</span>
+                </div>
+                <h:commandLink action="#{authBean.toggleSound}"
+                               styleClass="toggle-switch #{authBean.soundEnabled ? 'toggle-on' : ''}">
+                    <f:ajax render=":playForm:playRoot" />
+                    <span class="toggle-thumb"></span>
+                </h:commandLink>
+            </div>
+
+            <div class="options-divider"></div>
+
+            <div class="option-block">
+                <span class="option-title">Coaching Mode</span>
+                <div class="segmented-control">
+                    <h:commandLink action="#{playBean.changeCoachingMode('OFF')}"
+                                   styleClass="segmented-btn #{authBean.coachingMode eq 'OFF' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        Off
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.changeCoachingMode('ANALYSIS')}"
+                                   styleClass="segmented-btn #{authBean.coachingMode eq 'ANALYSIS' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        Analysis
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.changeCoachingMode('TRAINING')}"
+                                   styleClass="segmented-btn #{authBean.coachingMode eq 'TRAINING' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        Training
+                    </h:commandLink>
+                </div>
+            </div>
+
+            <h:panelGroup rendered="#{authBean.coachingMode ne 'OFF'}" layout="block" styleClass="option-block" style="margin-top:0.65rem;">
+                <span class="option-title">Blunder Sensitivity</span>
+                <div class="segmented-control">
+                    <ui:repeat value="#{authBean.blunderThresholdOptions}" var="bt">
+                        <h:commandLink action="#{playBean.changeBlunderThreshold(bt.value)}"
+                                       styleClass="segmented-btn #{authBean.blunderThresholdText eq bt.value ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            #{bt.label}
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </h:panelGroup>
+
+            <h:panelGroup rendered="#{playBean.game ne null}" layout="block">
+                <div class="options-divider"></div>
+                <div class="option-block">
+                    <span class="option-title">Match Export &amp; Study</span>
+                    <h:commandLink action="#{playBean.openStudyReport}" styleClass="btn btn-primary">
+                        <f:ajax render=":playForm:playRoot" />
+                        Post-Match Study Report
+                    </h:commandLink>
+                    <a class="btn" href="#{request.contextPath}/downloads/game/#{playBean.game.id}/mat">
+                        Export Jellyfish .mat
+                    </a>
+                </div>
+            </h:panelGroup>
+        </h:panelGroup>
+    </div>
+</ui:composition>
