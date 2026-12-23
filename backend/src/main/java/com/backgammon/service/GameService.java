@@ -44,6 +44,7 @@ import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -636,39 +637,48 @@ public class GameService {
             if (matchStudyReportService == null) {
                 throw new IllegalStateException("Match study report service is not configured.");
             }
-            GameSession session = findSession(id);
-            MatchStudyInput input;
-            synchronized (session) {
-                GameState state = session.engine.toState();
-                String opponentName = JellyfishMatFormatter.player2Name(session.engine);
-                String matTranscript = JellyfishMatFormatter.format(session.engine);
-                List<CompletedTurn> turns = session.engine.getCompletedTurns();
-                List<BackgammonEngine.MatchGameRecord> matchGames = session.engine.getMatchGames();
+            findSession(id);
+            AuthenticatedUser currentUser = CurrentUserResolver.getCurrentUser();
+            List<MatchStudyInput> liveInputs = new ArrayList<>(games.size());
+            for (GameSession session : games.values()) {
+                synchronized (session) {
+                    if (currentUser != null && session.owner != null
+                            && !currentUser.userId().equals(session.owner.userId())) {
+                        continue;
+                    }
+                    GameState state = session.engine.toState();
+                    String opponentName = JellyfishMatFormatter.player2Name(session.engine);
+                    String matTranscript = JellyfishMatFormatter.format(session.engine);
+                    List<CompletedTurn> turns = session.engine.getCompletedTurns();
+                    List<BackgammonEngine.MatchGameRecord> matchGames = session.engine.getMatchGames();
 
-                Map<String, MoveAnalysisResponse> cachedByTurn = new HashMap<>();
-                for (MoveAnalysisResponse cached : session.analysisCache.values()) {
-                    String key = cached.gameNumber() + ":" + cached.turnNumber();
-                    cachedByTurn.putIfAbsent(key, cached);
+                    Map<String, MoveAnalysisResponse> cachedByTurn = new HashMap<>();
+                    for (MoveAnalysisResponse cached : session.analysisCache.values()) {
+                        String key = cached.gameNumber() + ":" + cached.turnNumber();
+                        cachedByTurn.putIfAbsent(key, cached);
+                    }
+
+                    liveInputs.add(new MatchStudyInput(
+                            state.id(),
+                            session.engine.getMatchStartedAt(),
+                            state.gameMode(),
+                            state.cpuLevel(),
+                            state.matchLength(),
+                            state.whiteScore(),
+                            state.blackScore(),
+                            state.status() == GameStatus.FINISHED,
+                            state.winner(),
+                            opponentName,
+                            turns,
+                            matchGames,
+                            matTranscript,
+                            cachedByTurn
+                    ));
                 }
-
-                input = new MatchStudyInput(
-                        id,
-                        state.gameMode(),
-                        state.cpuLevel(),
-                        state.matchLength(),
-                        state.whiteScore(),
-                        state.blackScore(),
-                        state.status() == GameStatus.FINISHED,
-                        state.winner(),
-                        opponentName,
-                        turns,
-                        matchGames,
-                        matTranscript,
-                        cachedByTurn
-                );
             }
 
-            MatchStudyReportResponse report = matchStudyReportService.generateReport(input, request);
+            MatchStudyReportResponse report = matchStudyReportService.generateMultiMatchReport(
+                    id, currentUser, liveInputs, request);
             matchLogger.logStudyReport(report);
             return report;
         } catch (Throwable ex) {

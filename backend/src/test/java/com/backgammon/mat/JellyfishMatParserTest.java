@@ -5,8 +5,10 @@ import com.backgammon.model.GameMode;
 import com.backgammon.model.GameStatus;
 import com.backgammon.model.GameWinType;
 import com.backgammon.model.Player;
+import com.backgammon.strategy.BoardSnapshot;
 import org.junit.jupiter.api.Test;
 
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,22 +21,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JellyfishMatParserTest {
 
-    private static Path resolveRepoDir(String name) {
-        Path direct = Path.of(name);
-        if (Files.isDirectory(direct)) {
-            return direct;
+    private static Path resolveFixtureDir(String subDir) throws Exception {
+        String resourcePath = "/mat-fixtures/" + subDir;
+        URL url = JellyfishMatParserTest.class.getResource(resourcePath);
+        if (url == null) {
+            throw new IllegalStateException("Could not locate test fixture directory on classpath: " + resourcePath);
         }
-        Path parent = Path.of("..", name);
-        if (Files.isDirectory(parent)) {
-            return parent;
+        Path dir = Path.of(url.toURI());
+        if (!Files.isDirectory(dir)) {
+            throw new IllegalStateException("Fixture resource is not a directory: " + dir);
         }
-        throw new IllegalStateException("Could not locate directory: " + name);
+        return dir;
     }
 
     @Test
     void parsesAllExternalAndGamesMatFilesWithoutError() throws Exception {
-        for (String dirName : List.of("external-games", "games")) {
-            Path dir = resolveRepoDir(dirName);
+        for (String dirName : List.of("external-games", "app-games")) {
+            Path dir = resolveFixtureDir(dirName);
             List<Path> matFiles;
             try (Stream<Path> s = Files.list(dir)) {
                 matFiles = s.filter(p -> p.getFileName().toString().endsWith(".mat"))
@@ -50,13 +53,15 @@ class JellyfishMatParserTest {
                 assertThat(parsed.games()).as(file.toString()).isNotEmpty();
                 assertThat(parsed.player1Name()).as(file.toString()).isNotBlank();
                 assertThat(parsed.player2Name()).as(file.toString()).isNotBlank();
+                int totalTurns = parsed.games().stream().mapToInt(ParsedMatMatch.ParsedMatGame::turnCount).sum();
+                assertThat(parsed.completedTurns()).as("completedTurns for %s", file.getFileName()).hasSize(totalTurns);
             }
         }
     }
 
     @Test
     void parsesAmirrezatalebiReferenceMatchAccurately() throws Exception {
-        Path file = resolveRepoDir("external-games").resolve("daison_amirrezatalebi_22122026_54047135.mat");
+        Path file = resolveFixtureDir("external-games").resolve("daison_amirrezatalebi_22122026_54047135.mat");
         String content = Files.readString(file, StandardCharsets.UTF_8);
         ParsedMatMatch parsed = JellyfishMatParser.parse(content);
 
@@ -89,11 +94,18 @@ class JellyfishMatParserTest {
         assertThat(parsed.games().get(5).pointsAwarded()).isEqualTo(1);
         assertThat(parsed.games().get(5).endWhiteScore()).isEqualTo(2);
         assertThat(parsed.games().get(5).endBlackScore()).isEqualTo(7);
+
+        // Regression: two-digit destination points like 24/23 must not be truncated to 24/2
+        var turn1 = parsed.completedTurns().get(0);
+        assertThat(turn1.dice()).containsExactly(5, 1);
+        assertThat(turn1.playedMoves())
+                .extracting(m -> BoardSnapshot.toCanonical(turn1.player(), m.toPoint()))
+                .containsExactly(8, 23);
     }
 
     @Test
     void parsesEdgeCaseGalaxyAndAppMatFiles() throws Exception {
-        Path externalDir = resolveRepoDir("external-games");
+        Path externalDir = resolveFixtureDir("external-games");
 
         // Merged "32)" line and 1-space doubles spacing
         String hamid = Files.readString(externalDir.resolve("daison_hamidrabiee_22122026_54123975.mat"), StandardCharsets.UTF_8);
@@ -131,7 +143,7 @@ class JellyfishMatParserTest {
         assertThat(sinaParsed.blackScore()).isEqualTo(2);
 
         // App-exported CPU match
-        Path cpuFile = resolveRepoDir("games").resolve("white_cpu_expert_22122026_c4248903.mat");
+        Path cpuFile = resolveFixtureDir("app-games").resolve("white_cpu_expert_22122026_c4248903.mat");
         ParsedMatMatch cpuParsed = JellyfishMatParser.parse(Files.readString(cpuFile, StandardCharsets.UTF_8));
         assertThat(cpuParsed.gameMode()).isEqualTo(GameMode.ONE_PLAYER);
         assertThat(cpuParsed.cpuLevel()).isEqualTo(CpuLevel.EXPERT);

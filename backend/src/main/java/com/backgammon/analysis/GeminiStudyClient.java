@@ -44,9 +44,11 @@ public class GeminiStudyClient {
     );
 
     private static final String STUDY_REPORT_SYSTEM_INSTRUCTION = """
-            You are an expert world-class Backgammon coach reviewing a match dossier evaluated by GNU Backgammon's neural network.
-            Ground EVERY observation, equity number, move notation, and leak directly in the provided GNUbg data and Jellyfish .mat transcript.
-            Never invent moves, dice rolls, equity numbers, or cube events that are not present in the dossier.
+            You are an expert world-class Backgammon coach reviewing a single-match or multi-match study dossier evaluated by GNU Backgammon's neural network.
+            Ground EVERY observation, equity number, PR delta, move notation, and leak directly in the provided GNUbg data and Jellyfish .mat transcript.
+            Never invent moves, dice rolls, equity numbers, matches, or cube events that are not present in the dossier.
+            When multiple matches are present, highlight what is measurably getting BETTER (improvingHighlights) and what is getting WORSE (worseningAlerts) by comparing the Earlier Half vs Recent Half metrics (PR, blunder rate, position-type avg loss, and tactical error rates).
+            When referencing key moments across multiple matches, include the exact matchId, gameNumber, and turnNumber provided in the dossier.
             Write clear, encouraging, concrete, actionable coaching prose aimed at helping the player lower their PR immediately.
             Keep each moment's takeaway crisp (1-3 sentences) and tie it to a recognizable backgammon concept tag (e.g. "Blot Safety", "Prime Extension", "Home Board Strength", "Bearing Off", "Anchor Timing", "Tempo Hit", "Racing").
             """;
@@ -244,11 +246,19 @@ public class GeminiStudyClient {
         Map<String, Object> leakItem = objectSchema(leakProps, List.of("category", "title", "severity", "evidence", "fix"));
 
         Map<String, Object> momentProps = new LinkedHashMap<>();
+        momentProps.put("matchId", stringProp("Match ID matching the provided key moment."));
         momentProps.put("gameNumber", intProp("Game number matching the provided key moment."));
         momentProps.put("turnNumber", intProp("Turn number matching the provided key moment."));
         momentProps.put("takeaway", stringProp("Crisp 1-3 sentence coaching takeaway grounded in the equity loss and feature deltas."));
         momentProps.put("conceptTag", stringProp("Short 1-3 word backgammon concept tag."));
         Map<String, Object> momentItem = objectSchema(momentProps, List.of("gameNumber", "turnNumber", "takeaway", "conceptTag"));
+
+        Map<String, Object> trendHighlightProps = new LinkedHashMap<>();
+        trendHighlightProps.put("area", stringProp("Position type or tactical area name."));
+        trendHighlightProps.put("summary", stringProp("Concise summary of why this area is improving or slipping."));
+        trendHighlightProps.put("evidence", stringProp("Exact earlier vs recent metric numbers from the dossier."));
+        trendHighlightProps.put("action", stringProp("Concrete next step to sustain the gain or reverse the decline."));
+        Map<String, Object> trendHighlightItem = objectSchema(trendHighlightProps, List.of("area", "summary", "evidence", "action"));
 
         Map<String, Object> drillProps = new LinkedHashMap<>();
         drillProps.put("title", stringProp("Name of the practice drill."));
@@ -258,9 +268,12 @@ public class GeminiStudyClient {
         Map<String, Object> drillItem = objectSchema(drillProps, List.of("title", "focusArea", "drillDescription", "goal"));
 
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("headline", stringProp("Punchy 1-line summary headline for this match review."));
-        properties.put("executiveSummary", stringProp("2-4 sentence overall coaching assessment grounded in PR, key errors, and match context."));
-        properties.put("strengths", arraySchema(stringProp("A specific strength shown in this match.")));
+        properties.put("headline", stringProp("Punchy 1-line summary headline for this review."));
+        properties.put("executiveSummary", stringProp("2-4 sentence overall coaching assessment grounded in PR, key errors, and match/range context."));
+        properties.put("trendSummary", stringProp("2-4 sentence trajectory assessment comparing earlier vs recent matches (or noting single-match baseline)."));
+        properties.put("improvingHighlights", arraySchema(trendHighlightItem));
+        properties.put("worseningAlerts", arraySchema(trendHighlightItem));
+        properties.put("strengths", arraySchema(stringProp("A specific strength shown across the selected range.")));
         properties.put("recurringLeaks", arraySchema(leakItem));
         properties.put("momentCommentary", arraySchema(momentItem));
         properties.put("cubeFeedback", stringProp("Feedback on doubling cube decisions, or a brief note if few/no cube actions occurred."));
@@ -270,6 +283,9 @@ public class GeminiStudyClient {
         return objectSchema(properties, List.of(
                 "headline",
                 "executiveSummary",
+                "trendSummary",
+                "improvingHighlights",
+                "worseningAlerts",
                 "strengths",
                 "recurringLeaks",
                 "momentCommentary",

@@ -704,6 +704,22 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.studyPlan").isArray())
                 .andExpect(jsonPath("$.matTranscript").isNotEmpty());
 
+        // Multi-match range scopes work and populate trends + timeline
+        mockMvc.perform(withAuth(post("/api/games/{id}/study-report", gameId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"player\":\"WHITE\",\"model\":\"gemini-4-hydrogen\",\"scope\":\"LAST_10\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scope").value("LAST_10"))
+                .andExpect(jsonPath("$.matchesAnalyzed").isNumber())
+                .andExpect(jsonPath("$.trends.overallDirection").isNotEmpty())
+                .andExpect(jsonPath("$.matchTimeline").isArray());
+
+        // Invalid FROM_DATE returns 400
+        mockMvc.perform(withAuth(post("/api/games/{id}/study-report", gameId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"player\":\"WHITE\",\"scope\":\"FROM_DATE\",\"fromDate\":\"invalid\"}"))
+                .andExpect(status().isBadRequest());
+
         java.nio.file.Path logPath = matchLogger.getMatchLogPath(gameId).orElseThrow();
         assertThat(java.nio.file.Files.readString(logPath)).contains("[STUDY_REPORT]");
     }

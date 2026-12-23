@@ -20,6 +20,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,16 +67,17 @@ class MatImportIntegrationTest {
         matchRepository.deleteAll();
     }
 
-    private static Path resolveExternalMat(String filename) {
-        Path direct = Path.of("external-games", filename);
-        if (Files.isRegularFile(direct)) {
-            return direct;
+    private static Path resolveExternalMat(String filename) throws Exception {
+        String resourceDir = "/mat-fixtures/external-games";
+        URL url = MatImportIntegrationTest.class.getResource(resourceDir);
+        if (url == null) {
+            throw new IllegalStateException("Could not locate test fixture directory on classpath: " + resourceDir);
         }
-        Path parent = Path.of("..", "external-games", filename);
-        if (Files.isRegularFile(parent)) {
-            return parent;
+        Path file = Path.of(url.toURI()).resolve(filename);
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalStateException("Could not locate external mat fixture: " + filename);
         }
-        throw new IllegalStateException("Could not locate external mat file: " + filename);
+        return file;
     }
 
     @Test

@@ -324,10 +324,45 @@ export interface DoubleSuggestionResponse {
 
 export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-4-neon';
 
+export type StudyScopePreset =
+  | 'LAST_1'
+  | 'LAST_10'
+  | 'LAST_50'
+  | 'LAST_100'
+  | 'ALL'
+  | 'LAST_DAY'
+  | 'LAST_WEEK'
+  | 'LAST_FORTNIGHT'
+  | 'LAST_MONTH'
+  | 'YEAR_TO_DATE'
+  | 'LAST_YEAR'
+  | 'FROM_DATE';
+
+export const STUDY_COUNT_OPTIONS: { value: StudyScopePreset; label: string }[] = [
+  { value: 'LAST_1', label: 'Last Match' },
+  { value: 'LAST_10', label: 'Previous 10' },
+  { value: 'LAST_50', label: 'Previous 50' },
+  { value: 'LAST_100', label: 'Previous 100' },
+  { value: 'ALL', label: 'All' },
+];
+
+export const STUDY_DATE_OPTIONS: { value: StudyScopePreset; label: string }[] = [
+  { value: 'LAST_DAY', label: 'Last Day' },
+  { value: 'LAST_WEEK', label: 'Last Week' },
+  { value: 'LAST_FORTNIGHT', label: 'Fortnight' },
+  { value: 'LAST_MONTH', label: 'Last Month' },
+  { value: 'YEAR_TO_DATE', label: 'Year to Date' },
+  { value: 'LAST_YEAR', label: 'Last Year' },
+  { value: 'ALL', label: 'All' },
+  { value: 'FROM_DATE', label: 'From Date' },
+];
+
 export interface StudyReportRequest {
   player?: Player;
   model?: GeminiModelId;
   blunderThreshold?: number;
+  scope?: StudyScopePreset;
+  fromDate?: string;
 }
 
 export interface StudyFollowUpRequest {
@@ -356,9 +391,76 @@ export interface PositionTypeStat {
   totalEquityLoss: number;
   avgEquityLoss: number;
   blunderCount: number;
+  trendDirection?: 'IMPROVING' | 'WORSENING' | 'STABLE' | string | null;
+  avgLossDelta?: number | null;
+}
+
+export interface MatchTimelinePoint {
+  matchId: string;
+  shortId: string;
+  playedAt: string;
+  opponentName: string;
+  matchLength: number;
+  whiteScore: number;
+  blackScore: number;
+  matchFinished: boolean;
+  winner: Player | null;
+  playerWon: boolean | null;
+  turnsAnalyzed: number;
+  bestMoveCount: number;
+  blunderCount: number;
+  averageEquityLoss: number;
+  estimatedPr: number;
+  skillTier: string;
+}
+
+export interface AreaTrend {
+  areaKey: string;
+  label: string;
+  areaKind: 'POSITION_TYPE' | 'TACTICAL' | string;
+  earlierMetric: number;
+  recentMetric: number;
+  delta: number;
+  earlierSamples: number;
+  recentSamples: number;
+  direction: 'IMPROVING' | 'WORSENING' | 'STABLE' | string;
+  unitLabel: string;
+  summary: string;
+}
+
+export interface TrendHighlight {
+  area: string;
+  summary: string;
+  evidence: string;
+  action: string;
+}
+
+export interface MatchTrendAnalysis {
+  overallDirection: 'IMPROVING' | 'DECLINING' | 'STABLE' | 'SINGLE_MATCH' | string;
+  earlierMatchCount: number;
+  recentMatchCount: number;
+  earlierTurns: number;
+  recentTurns: number;
+  earlierPr: number;
+  recentPr: number;
+  prDelta: number;
+  earlierBlunderRatePct: number;
+  recentBlunderRatePct: number;
+  blunderRateDeltaPct: number;
+  earlierBestMoveRatePct: number;
+  recentBestMoveRatePct: number;
+  bestMoveRateDeltaPct: number;
+  improvingAreas: AreaTrend[];
+  worseningAreas: AreaTrend[];
+  stableAreas: AreaTrend[];
+  trendSummary: string;
+  improvingHighlights: TrendHighlight[];
+  worseningAlerts: TrendHighlight[];
 }
 
 export interface KeyMoment {
+  matchId?: string | null;
+  matchDate?: string | null;
   gameNumber: number;
   turnNumber: number;
   player: Player;
@@ -416,12 +518,22 @@ export interface MatchStudyReportResponse {
   blackScore: number;
   matchFinished: boolean;
   winner: Player | null;
+  scope: StudyScopePreset;
+  scopeLabel: string;
+  rangeStart: string;
+  rangeEnd: string;
+  matchesAnalyzed: number;
+  matchesWon: number;
+  matchesLost: number;
+  matchesInProgress: number;
   provider: string;
   model: string;
   interactionId: string | null;
   fallbackNotice: string | null;
   stats: MatchStudySummaryStats;
   positionTypeBreakdown: PositionTypeStat[];
+  trends: MatchTrendAnalysis;
+  matchTimeline: MatchTimelinePoint[];
   headline: string;
   executiveSummary: string;
   strengths: string[];

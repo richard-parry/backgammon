@@ -4,8 +4,12 @@ import {
   GeminiModelId,
   KeyMoment,
   MatchStudyReportResponse,
+  MatchTimelinePoint,
   Player,
+  STUDY_COUNT_OPTIONS,
+  STUDY_DATE_OPTIONS,
   StudyChatMessage,
+  StudyScopePreset,
 } from '../types/game';
 
 interface MatchStudyReportModalProps {
@@ -16,9 +20,18 @@ interface MatchStudyReportModalProps {
   error: string | null;
   selectedModel: GeminiModelId;
   selectedPlayer: Player;
+  selectedScope: StudyScopePreset;
+  selectedFromDate: string;
   onChangeModel: (model: GeminiModelId) => void;
   onChangePlayer: (player: Player) => void;
-  onGenerate: (overrides?: { model?: GeminiModelId; player?: Player }) => void;
+  onChangeScope: (scope: StudyScopePreset) => void;
+  onChangeFromDate: (date: string) => void;
+  onGenerate: (overrides?: {
+    model?: GeminiModelId;
+    player?: Player;
+    scope?: StudyScopePreset;
+    fromDate?: string;
+  }) => void;
   onClose: () => void;
   onInspectMoment: (moment: KeyMoment, view: 'original' | 'played' | 'best') => void;
   onAskFollowUp: (question: string) => void;
@@ -27,12 +40,18 @@ interface MatchStudyReportModalProps {
   chatError: string | null;
 }
 
-type StudyTab = 'overview' | 'moments' | 'plan' | 'coach';
+type StudyTab = 'trends' | 'overview' | 'moments' | 'plan' | 'coach';
 
-const QUICK_PROMPTS = [
+const SINGLE_QUICK_PROMPTS = [
   'What is my single biggest leak from this match?',
   'Explain my worst blunder in simple terms.',
   'How should I practice to cut my PR in half?',
+];
+
+const MULTI_QUICK_PROMPTS = [
+  'Why am I slipping in my worsening areas?',
+  'What improved most across these matches?',
+  'Give me a weekly practice plan from these trends.',
 ];
 
 function formatModelLabel(model: string): string {
@@ -42,11 +61,49 @@ function formatModelLabel(model: string): string {
   return 'Local GNUbg Fallback';
 }
 
+function formatShortDate(iso: string): string {
+  if (!iso) return '';
+  return iso.length >= 10 ? iso.substring(0, 10) : iso;
+}
+
+function trendPillClass(direction?: string | null): string {
+  switch ((direction ?? '').toUpperCase()) {
+    case 'IMPROVING':
+      return 'trend-pill trend-pill-up';
+    case 'WORSENING':
+    case 'DECLINING':
+      return 'trend-pill trend-pill-down';
+    default:
+      return 'trend-pill trend-pill-flat';
+  }
+}
+
+function trendPillLabel(direction?: string | null): string {
+  switch ((direction ?? '').toUpperCase()) {
+    case 'IMPROVING':
+      return '↓ Improving';
+    case 'WORSENING':
+      return '↑ Worsening';
+    case 'DECLINING':
+      return '↑ Declining';
+    case 'STABLE':
+      return '→ Steady';
+    default:
+      return 'Baseline';
+  }
+}
+
 function buildMarkdownReport(report: MatchStudyReportResponse): string {
   const lines: string[] = [];
-  lines.push(`# Post-Match Study Report — ${report.analyzedPlayer} vs ${report.opponentName}`);
+  const isMulti = report.matchesAnalyzed > 1;
+  lines.push(
+    isMulti
+      ? `# Multi-Match Study Report — ${report.analyzedPlayer} (${report.scopeLabel})`
+      : `# Post-Match Study Report — ${report.analyzedPlayer} vs ${report.opponentName}`,
+  );
   lines.push('');
-  lines.push(`- **Match:** ${report.matchLength}-pt (${report.whiteScore}–${report.blackScore}) · ${report.matchFinished ? 'Finished' : 'In Progress'}`);
+  lines.push(`- **Range:** ${report.scopeLabel} (${formatShortDate(report.rangeStart)} → ${formatShortDate(report.rangeEnd)})`);
+  lines.push(`- **Matches:** ${report.matchesAnalyzed} (W: ${report.matchesWon}, L: ${report.matchesLost}, In Progress: ${report.matchesInProgress})`);
   lines.push(`- **Provider:** ${report.provider === 'gemini' ? formatModelLabel(report.model) : 'Local GNU Backgammon Fallback'}`);
   lines.push(`- **Estimated PR:** ${report.stats.estimatedPr.toFixed(1)} (${report.stats.skillTier})`);
   lines.push(`- **Turns Analyzed:** ${report.stats.totalTurnsAnalyzed} | **Best Moves:** ${report.stats.bestMoveCount} | **Blunders:** ${report.stats.blunderCount + report.stats.hugeBlunderCount} | **Avg Loss:** ${report.stats.averageEquityLoss.toFixed(4)}`);
@@ -55,6 +112,39 @@ function buildMarkdownReport(report: MatchStudyReportResponse): string {
   lines.push('');
   lines.push(report.executiveSummary);
   lines.push('');
+  if (isMulti && report.trends) {
+    lines.push('## Trends (Earlier Half vs Recent Half)');
+    lines.push(`- **Overall Trajectory:** ${report.trends.overallDirection} (PR ${report.trends.earlierPr.toFixed(1)} → ${report.trends.recentPr.toFixed(1)}, ${report.trends.prDelta >= 0 ? '+' : ''}${report.trends.prDelta.toFixed(1)})`);
+    lines.push(`- **Blunder Rate:** ${report.trends.earlierBlunderRatePct.toFixed(1)}% → ${report.trends.recentBlunderRatePct.toFixed(1)}%`);
+    lines.push(`- **Best Move Rate:** ${report.trends.earlierBestMoveRatePct.toFixed(1)}% → ${report.trends.recentBestMoveRatePct.toFixed(1)}%`);
+    lines.push('');
+    lines.push(report.trends.trendSummary);
+    lines.push('');
+    if (report.trends.improvingHighlights.length > 0) {
+      lines.push('### Getting Better');
+      for (const h of report.trends.improvingHighlights) {
+        lines.push(`- **${h.area}:** ${h.summary} (${h.evidence})`);
+      }
+      lines.push('');
+    }
+    if (report.trends.worseningAlerts.length > 0) {
+      lines.push('### Getting Worse');
+      for (const h of report.trends.worseningAlerts) {
+        lines.push(`- **${h.area}:** ${h.summary} (${h.evidence}) — *Action:* ${h.action}`);
+      }
+      lines.push('');
+    }
+  }
+  if (report.matchTimeline.length > 1) {
+    lines.push('## Match Timeline');
+    lines.push('| Date | Match | Opponent | Score | Result | Turns | PR | Blunders |');
+    lines.push('|---|---|---|---|---|---:|---:|---:|');
+    for (const m of report.matchTimeline) {
+      const res = m.playerWon === null ? 'In Prog' : m.playerWon ? 'WIN' : 'LOSS';
+      lines.push(`| ${formatShortDate(m.playedAt)} | ${m.shortId} | ${m.opponentName} | ${m.whiteScore}-${m.blackScore} | ${res} | ${m.turnsAnalyzed} | ${m.estimatedPr.toFixed(1)} | ${m.blunderCount} |`);
+    }
+    lines.push('');
+  }
   if (report.strengths.length > 0) {
     lines.push('## Strengths');
     for (const s of report.strengths) {
@@ -73,17 +163,18 @@ function buildMarkdownReport(report: MatchStudyReportResponse): string {
   }
   if (report.positionTypeBreakdown.length > 0) {
     lines.push('## Position-Type Breakdown');
-    lines.push('| Type | Turns | Total Loss | Avg Loss | Blunders |');
-    lines.push('|---|---:|---:|---:|---:|');
+    lines.push('| Type | Turns | Total Loss | Avg Loss | Blunders | Trend |');
+    lines.push('|---|---:|---:|---:|---:|---|');
     for (const p of report.positionTypeBreakdown) {
-      lines.push(`| ${p.label} | ${p.turnCount} | ${p.totalEquityLoss.toFixed(4)} | ${p.avgEquityLoss.toFixed(4)} | ${p.blunderCount} |`);
+      lines.push(`| ${p.label} | ${p.turnCount} | ${p.totalEquityLoss.toFixed(4)} | ${p.avgEquityLoss.toFixed(4)} | ${p.blunderCount} | ${p.trendDirection ?? '-'} |`);
     }
     lines.push('');
   }
   if (report.keyMoments.length > 0) {
     lines.push('## Key Moments');
     for (const m of report.keyMoments) {
-      lines.push(`### Game ${m.gameNumber}, Turn ${m.turnNumber} — Roll ${m.dice.join('-')} (${m.conceptTag})`);
+      const datePrefix = m.matchDate ? `[${m.matchDate}] ` : '';
+      lines.push(`### ${datePrefix}Game ${m.gameNumber}, Turn ${m.turnNumber} — Roll ${m.dice.join('-')} (${m.conceptTag})`);
       lines.push(`- **Played:** \`${m.playedNotation}\` | **Best:** \`${m.bestNotation}\` | **Equity Loss:** -${m.equityLoss.toFixed(3)}`);
       if (m.notableDeltas.length > 0) {
         lines.push(`- **Deltas:** ${m.notableDeltas.join('; ')}`);
@@ -125,6 +216,90 @@ function severityBadgeClass(severity: string): string {
   }
 }
 
+const PrTrendChart: React.FC<{ points: MatchTimelinePoint[]; avgPr: number }> = ({
+  points,
+  avgPr,
+}) => {
+  if (points.length < 2) {
+    return null;
+  }
+  const width = 640;
+  const height = 165;
+  const padLeft = 40;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 26;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  const prValues = points.map((p) => p.estimatedPr);
+  const maxVal = Math.max(...prValues, avgPr, 10) * 1.15;
+  const minVal = 0;
+  const range = Math.max(1, maxVal - minVal);
+
+  const toX = (idx: number) =>
+    padLeft + (points.length === 1 ? plotW / 2 : (idx / (points.length - 1)) * plotW);
+  const toY = (val: number) => padTop + plotH - ((val - minVal) / range) * plotH;
+
+  const pathD = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p.estimatedPr).toFixed(1)}`)
+    .join(' ');
+  const avgY = toY(avgPr);
+
+  return (
+    <div className="study-chart-card">
+      <div className="study-chart-header">
+        <h4>PR Over Time</h4>
+        <span className="study-muted-text">Lower PR is better · Dashed line = range avg ({avgPr.toFixed(1)})</span>
+      </div>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="study-pr-chart"
+        role="img"
+        aria-label="Estimated PR trend across matches"
+      >
+        <line x1={padLeft} y1={padTop} x2={padLeft} y2={padTop + plotH} stroke="#574c42" strokeWidth="1" />
+        <line x1={padLeft} y1={padTop + plotH} x2={width - padRight} y2={padTop + plotH} stroke="#574c42" strokeWidth="1" />
+        <line
+          x1={padLeft}
+          y1={avgY}
+          x2={width - padRight}
+          y2={avgY}
+          stroke="#f0b429"
+          strokeWidth="1.2"
+          strokeDasharray="5 4"
+          opacity="0.7"
+        />
+        <text x={padLeft - 6} y={padTop + 4} textAnchor="end" fontSize="10" fill="#b8aea2">
+          {maxVal.toFixed(0)}
+        </text>
+        <text x={padLeft - 6} y={padTop + plotH + 3} textAnchor="end" fontSize="10" fill="#b8aea2">
+          0
+        </text>
+        <text x={padLeft} y={height - 6} textAnchor="start" fontSize="10" fill="#b8aea2">
+          {formatShortDate(points[0].playedAt)}
+        </text>
+        <text x={width - padRight} y={height - 6} textAnchor="end" fontSize="10" fill="#b8aea2">
+          {formatShortDate(points[points.length - 1].playedAt)}
+        </text>
+        <path d={pathD} fill="none" stroke="#38bdf8" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+        {points.map((p, i) => {
+          const cx = toX(i);
+          const cy = toY(p.estimatedPr);
+          const dotColor = p.playerWon === true ? '#86efac' : p.playerWon === false ? '#fca5a5' : '#fcd34d';
+          return (
+            <circle key={p.matchId} cx={cx} cy={cy} r={points.length > 200 ? 1.8 : points.length > 35 ? 2.5 : 4.2} fill={dotColor} stroke="#1a1613" strokeWidth="1.2">
+              <title>
+                {`${formatShortDate(p.playedAt)} [${p.shortId}] vs ${p.opponentName} · PR ${p.estimatedPr.toFixed(1)} · ${p.blunderCount} blunders (${p.turnsAnalyzed} turns)`}
+              </title>
+            </circle>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
 export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
   open,
   game,
@@ -133,8 +308,12 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
   error,
   selectedModel,
   selectedPlayer,
+  selectedScope,
+  selectedFromDate,
   onChangeModel,
   onChangePlayer,
+  onChangeScope,
+  onChangeFromDate,
   onGenerate,
   onClose,
   onInspectMoment,
@@ -145,7 +324,9 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<StudyTab>('overview');
   const [question, setQuestion] = useState('');
+  const [showAllHistory, setShowAllHistory] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const lastReportKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -159,6 +340,16 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
   }, [open, loading, onClose]);
 
   useEffect(() => {
+    if (!report) return;
+    const key = `${report.gameId}:${report.scope}:${report.matchesAnalyzed}:${report.durationMs}`;
+    if (lastReportKeyRef.current !== key) {
+      lastReportKeyRef.current = key;
+      setActiveTab(report.matchesAnalyzed >= 2 ? 'trends' : 'overview');
+      setShowAllHistory(false);
+    }
+  }, [report]);
+
+  useEffect(() => {
     if (activeTab === 'coach') {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -168,6 +359,13 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
     return null;
   }
 
+  const handleSelectScope = (scope: StudyScopePreset) => {
+    onChangeScope(scope);
+    if (scope !== 'FROM_DATE' || selectedFromDate) {
+      onGenerate({ scope, model: selectedModel, player: selectedPlayer, fromDate: selectedFromDate });
+    }
+  };
+
   const handleDownloadMarkdown = () => {
     if (!report) return;
     const content = buildMarkdownReport(report);
@@ -175,7 +373,8 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `study-report-${report.gameId.slice(0, 8)}-${report.analyzedPlayer.toLowerCase()}.md`;
+    const scopeSlug = report.scope.toLowerCase();
+    link.download = `study-report-${scopeSlug}-${report.analyzedPlayer.toLowerCase()}.md`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -190,6 +389,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
     setQuestion('');
   };
 
+  const isMulti = Boolean(report && report.matchesAnalyzed > 1);
   const canAskCoach = Boolean(report && report.provider === 'gemini' && report.interactionId);
   const bestPct = report && report.stats.totalTurnsAnalyzed > 0
     ? Math.round((100 * report.stats.bestMoveCount) / report.stats.totalTurnsAnalyzed)
@@ -197,6 +397,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
   const totalBlunders = report
     ? report.stats.blunderCount + report.stats.hugeBlunderCount
     : 0;
+  const quickPrompts = isMulti ? MULTI_QUICK_PROMPTS : SINGLE_QUICK_PROMPTS;
 
   return (
     <div
@@ -214,7 +415,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
         <div className="study-header">
           <div className="study-header-left">
             <div className="study-title-row">
-              <h2 id="study-report-title">Post-Match Study Report</h2>
+              <h2 id="study-report-title">Study Report &amp; Match Trends</h2>
               {report ? (
                 <span
                   className={`study-provider-badge ${report.provider === 'gemini' ? 'provider-gemini' : 'provider-local'}`}
@@ -226,7 +427,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
               ) : null}
             </div>
             <p className="modal-subtitle">
-              Full-match GNU Backgammon evaluation paired with Gemini 4 coaching insights.
+              Cumulative GNU Backgammon analysis &amp; Gemini 4 coaching — spot what&apos;s improving and what&apos;s slipping.
             </p>
           </div>
 
@@ -276,7 +477,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
             <button
               type="button"
               className="btn"
-              onClick={() => onGenerate({ model: selectedModel, player: selectedPlayer })}
+              onClick={() => onGenerate({ model: selectedModel, player: selectedPlayer, scope: selectedScope, fromDate: selectedFromDate })}
               disabled={loading}
             >
               {report ? 'Regenerate' : 'Generate'}
@@ -300,13 +501,77 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
           </div>
         </div>
 
+        {/* Multi-Match Range Selector Bar */}
+        <div className="study-scope-bar" role="region" aria-label="Study report match range">
+          <div className="study-scope-group">
+            <span className="study-scope-label">Matches:</span>
+            <div className="study-scope-pills" role="group" aria-label="Match count range">
+              {STUDY_COUNT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`preview-btn ${selectedScope === opt.value ? 'preview-btn-active' : ''}`}
+                  onClick={() => handleSelectScope(opt.value)}
+                  disabled={loading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="study-scope-group">
+            <span className="study-scope-label">Period:</span>
+            <div className="study-scope-pills" role="group" aria-label="Date range">
+              {STUDY_DATE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`preview-btn ${selectedScope === opt.value ? 'preview-btn-active' : ''}`}
+                  onClick={() => handleSelectScope(opt.value)}
+                  disabled={loading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              {selectedScope === 'FROM_DATE' ? (
+                <div className="study-date-picker-wrap">
+                  <input
+                    type="date"
+                    className="study-date-input"
+                    value={selectedFromDate}
+                    onChange={(e) => onChangeFromDate(e.target.value)}
+                    disabled={loading}
+                    aria-label="Start date for match history"
+                  />
+                  <button
+                    type="button"
+                    className="preview-btn preview-btn-active"
+                    disabled={loading || !selectedFromDate}
+                    onClick={() =>
+                      onGenerate({
+                        scope: 'FROM_DATE',
+                        fromDate: selectedFromDate,
+                        model: selectedModel,
+                        player: selectedPlayer,
+                      })
+                    }
+                  >
+                    Apply
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
         {loading ? (
           <div className="study-loading-box">
             <span className="analysis-spinner" aria-hidden="true" />
             <div>
-              <strong>Building your Post-Match Study Report…</strong>
+              <strong>Building your Study Report…</strong>
               <p>
-                Evaluating confirmed turns with GNU Backgammon and generating structured coaching via{' '}
+                Evaluating matches with GNU Backgammon (cached per match for speed) and analyzing trends via{' '}
                 {formatModelLabel(selectedModel)}.
               </p>
             </div>
@@ -317,7 +582,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
             <button
               type="button"
               className="btn error-action-btn"
-              onClick={() => onGenerate({ model: selectedModel, player: selectedPlayer })}
+              onClick={() => onGenerate({ model: selectedModel, player: selectedPlayer, scope: selectedScope, fromDate: selectedFromDate })}
             >
               Retry
             </button>
@@ -335,6 +600,21 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                 <span className="stat-label">Estimated PR</span>
                 <span className="study-pr-val">{report.stats.estimatedPr.toFixed(1)}</span>
                 <span className="study-tier-label">{report.stats.skillTier}</span>
+                {isMulti && report.trends ? (
+                  <span className={trendPillClass(report.trends.overallDirection)}>
+                    {report.trends.prDelta <= 0 ? '↓ ' : '↑ '}
+                    {Math.abs(report.trends.prDelta).toFixed(1)} pts
+                  </span>
+                ) : null}
+              </div>
+              <div className="study-stat-tile">
+                <span className="stat-label">Matches</span>
+                <span className="study-stat-num">{report.matchesAnalyzed}</span>
+                {isMulti ? (
+                  <span className="study-sub-meta">
+                    {report.matchesWon}W–{report.matchesLost}L
+                  </span>
+                ) : null}
               </div>
               <div className="study-stat-tile">
                 <span className="stat-label">Turns Analyzed</span>
@@ -353,12 +633,8 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                 </span>
               </div>
               <div className="study-stat-tile">
-                <span className="stat-label">Avg Equity Loss</span>
+                <span className="stat-label">Avg Eq Loss</span>
                 <span className="study-stat-num">{report.stats.averageEquityLoss.toFixed(4)}</span>
-              </div>
-              <div className="study-stat-tile">
-                <span className="stat-label">Generated In</span>
-                <span className="study-stat-num">{(report.durationMs / 1000).toFixed(1)}s</span>
               </div>
             </div>
 
@@ -373,6 +649,15 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
             </div>
 
             <div className="analysis-tabs study-tabs" role="tablist" aria-label="Study report sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'trends'}
+                className={`analysis-tab ${activeTab === 'trends' ? 'analysis-tab-active' : ''}`}
+                onClick={() => setActiveTab('trends')}
+              >
+                Trends{isMulti ? ` (${report.matchesAnalyzed})` : ''}
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -412,6 +697,151 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
             </div>
 
             <div className="study-tab-panel">
+              {activeTab === 'trends' ? (
+                <div className="study-trends-tab">
+                  <div className="study-trend-banner">
+                    <div className="study-trend-banner-top">
+                      <span className={trendPillClass(report.trends.overallDirection)}>
+                        {trendPillLabel(report.trends.overallDirection)}
+                      </span>
+                      {isMulti ? (
+                        <div className="study-trend-metrics">
+                          <span className="meta-pill">
+                            PR: {report.trends.earlierPr.toFixed(1)} → {report.trends.recentPr.toFixed(1)} ({report.trends.prDelta >= 0 ? '+' : ''}{report.trends.prDelta.toFixed(1)})
+                          </span>
+                          <span className="meta-pill">
+                            Blunder Rate: {report.trends.earlierBlunderRatePct.toFixed(1)}% → {report.trends.recentBlunderRatePct.toFixed(1)}%
+                          </span>
+                          <span className="meta-pill">
+                            Best Moves: {report.trends.earlierBestMoveRatePct.toFixed(1)}% → {report.trends.recentBestMoveRatePct.toFixed(1)}%
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                    <p className="study-trend-summary-text">{report.trends.trendSummary}</p>
+                  </div>
+
+                  {isMulti ? (
+                    <>
+                      <div className="study-trend-columns">
+                        <div className="study-trend-col">
+                          <h4 className="trend-heading-up">Getting Better</h4>
+                          {report.trends.improvingHighlights.length > 0 ? (
+                            report.trends.improvingHighlights.map((item, idx) => (
+                              <div key={idx} className="study-trend-card study-trend-card-up">
+                                <div className="study-trend-card-title">{item.area}</div>
+                                <p className="study-leak-text">{item.summary}</p>
+                                <div className="study-trend-evidence">{item.evidence}</div>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="study-muted-text">
+                              No area showed a strong upward jump between the earlier and recent halves yet.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="study-trend-col">
+                          <h4 className="trend-heading-down">Getting Worse</h4>
+                          {report.trends.worseningAlerts.length > 0 ? (
+                            report.trends.worseningAlerts.map((item, idx) => (
+                              <div key={idx} className="study-trend-card study-trend-card-down">
+                                <div className="study-trend-card-title">{item.area}</div>
+                                <p className="study-leak-text">{item.summary}</p>
+                                <div className="study-trend-evidence">{item.evidence}</div>
+                                <p className="study-leak-fix">
+                                  <strong>Fix:</strong> {item.action}
+                                </p>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="study-muted-text">
+                              No significant regressions detected between earlier and recent matches.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <PrTrendChart points={report.matchTimeline} avgPr={report.stats.estimatedPr} />
+
+                      <div className="study-section-card">
+                        <h4>Match History ({report.matchTimeline.length})</h4>
+                        <div className="study-match-table-wrap">
+                          <table className="features-table study-match-table">
+                            <thead>
+                              <tr>
+                                <th>Date</th>
+                                <th>Match</th>
+                                <th>Opponent</th>
+                                <th>Score</th>
+                                <th>Result</th>
+                                <th>Turns</th>
+                                <th>PR</th>
+                                <th>Blunders</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(showAllHistory || report.matchTimeline.length <= 100
+                                ? [...report.matchTimeline].reverse()
+                                : [...report.matchTimeline].reverse().slice(0, 100)
+                              ).map((m) => (
+                                <tr key={m.matchId}>
+                                  <td>{formatShortDate(m.playedAt)}</td>
+                                  <td><code>{m.shortId}</code></td>
+                                  <td>{m.opponentName}</td>
+                                  <td>{m.whiteScore}–{m.blackScore}</td>
+                                  <td>
+                                    {m.playerWon === null ? (
+                                      <span className="meta-pill">In Prog</span>
+                                    ) : m.playerWon ? (
+                                      <span className="trend-pill trend-pill-up">Win</span>
+                                    ) : (
+                                      <span className="trend-pill trend-pill-down">Loss</span>
+                                    )}
+                                  </td>
+                                  <td>{m.turnsAnalyzed}</td>
+                                  <td><strong>{m.estimatedPr.toFixed(1)}</strong></td>
+                                  <td className={m.blunderCount > 0 ? 'stat-danger' : ''}>{m.blunderCount}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {report.matchTimeline.length > 100 && !showAllHistory ? (
+                          <div style={{ marginTop: '0.6rem', textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              className="preview-btn"
+                              onClick={() => setShowAllHistory(true)}
+                            >
+                              Show all {report.matchTimeline.length} matches
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="study-section-card">
+                      <h4>Compare Across Multiple Matches</h4>
+                      <p className="study-muted-text" style={{ marginBottom: '0.65rem' }}>
+                        Pick a wider range above to unlock your PR-over-time chart and see which position types and tactical habits are getting better or worse.
+                      </p>
+                      <div className="study-quick-prompts">
+                        <button type="button" className="preview-btn" onClick={() => handleSelectScope('LAST_10')}>
+                          Previous 10 Matches
+                        </button>
+                        <button type="button" className="preview-btn" onClick={() => handleSelectScope('LAST_WEEK')}>
+                          Last Week
+                        </button>
+                        <button type="button" className="preview-btn" onClick={() => handleSelectScope('LAST_MONTH')}>
+                          Last Month
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
               {activeTab === 'overview' ? (
                 <div className="study-overview-grid">
                   <div className="study-section-card">
@@ -440,6 +870,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                           <th>Total Loss</th>
                           <th>Avg Loss</th>
                           <th>Blunders</th>
+                          {isMulti ? <th>Trend</th> : null}
                         </tr>
                       </thead>
                       <tbody>
@@ -450,6 +881,17 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                             <td>{p.totalEquityLoss.toFixed(4)}</td>
                             <td>{p.avgEquityLoss.toFixed(4)}</td>
                             <td className={p.blunderCount > 0 ? 'stat-danger' : ''}>{p.blunderCount}</td>
+                            {isMulti ? (
+                              <td>
+                                {p.trendDirection ? (
+                                  <span className={trendPillClass(p.trendDirection)}>
+                                    {trendPillLabel(p.trendDirection)}
+                                  </span>
+                                ) : (
+                                  <span className="study-muted-text">—</span>
+                                )}
+                              </td>
+                            ) : null}
                           </tr>
                         ))}
                       </tbody>
@@ -489,11 +931,17 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                 <div className="study-moments-list">
                   {report.keyMoments.map((moment) => (
                     <div
-                      key={`${moment.gameNumber}-${moment.turnNumber}`}
+                      key={`${moment.matchId ?? 'cur'}-${moment.gameNumber}-${moment.turnNumber}`}
                       className="study-moment-card"
                     >
                       <div className="study-moment-header">
                         <div className="study-moment-meta">
+                          {isMulti && moment.matchDate ? (
+                            <span className="meta-pill">{moment.matchDate}</span>
+                          ) : null}
+                          {isMulti && moment.matchId ? (
+                            <span className="meta-pill">#{moment.matchId.slice(0, 6)}</span>
+                          ) : null}
                           <span className="meta-pill">
                             G{moment.gameNumber} · Turn {moment.turnNumber}
                           </span>
@@ -595,7 +1043,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                   ) : (
                     <>
                       <div className="study-quick-prompts">
-                        {QUICK_PROMPTS.map((prompt) => (
+                        {quickPrompts.map((prompt) => (
                           <button
                             key={prompt}
                             type="button"
@@ -611,8 +1059,8 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                       <div className="study-chat-messages" aria-live="polite">
                         {chatMessages.length === 0 ? (
                           <p className="study-muted-text">
-                            Ask any follow-up question about your match, a specific blunder, or how
-                            to approach similar positions next time.
+                            Ask any follow-up question about your matches, trends, a specific blunder,
+                            or how to approach similar positions next time.
                           </p>
                         ) : (
                           chatMessages.map((msg, idx) => (
@@ -649,7 +1097,7 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
                         <input
                           type="text"
                           className="study-chat-input"
-                          placeholder="Ask your Gemini coach about this match…"
+                          placeholder="Ask your Gemini coach about these matches and trends…"
                           value={question}
                           onChange={(e) => setQuestion(e.target.value)}
                           disabled={chatLoading}
@@ -671,8 +1119,8 @@ export const MatchStudyReportModal: React.FC<MatchStudyReportModalProps> = ({
         ) : (
           <div className="study-loading-box">
             <div>
-              <strong>Ready to review your match.</strong>
-              <p>Click Generate to evaluate all confirmed turns with GNU Backgammon and Gemini.</p>
+              <strong>Ready to review your matches.</strong>
+              <p>Select a match count or date range above and click Generate.</p>
             </div>
           </div>
         )}

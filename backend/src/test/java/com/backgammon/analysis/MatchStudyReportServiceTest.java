@@ -19,6 +19,8 @@ import com.backgammon.analysis.MatchStudyModels.StudyDrill;
 import com.backgammon.analysis.MatchStudyModels.StudyFollowUpRequest;
 import com.backgammon.analysis.MatchStudyModels.StudyFollowUpResponse;
 import com.backgammon.analysis.MatchStudyModels.StudyReportRequest;
+import com.backgammon.analysis.MatchStudyModels.StudyScopePreset;
+import com.backgammon.analysis.MatchStudyModels.TrendHighlight;
 import com.backgammon.analysis.MatchStudyReportService.MatchStudyInput;
 import com.backgammon.engine.BackgammonEngine.CompletedTurn;
 import com.backgammon.model.CpuLevel;
@@ -28,6 +30,10 @@ import com.backgammon.model.Player;
 import com.backgammon.strategy.BoardSnapshot;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -211,6 +217,165 @@ class MatchStudyReportServiceTest {
                 new StudyFollowUpRequest("int-1", "Why?", "gemini-4-hydrogen"));
         assertThat(actual).isEqualTo(expected);
         verify(geminiClient).askFollowUp("int-1", "Why?", "gemini-4-hydrogen");
+    }
+
+    @Test
+    void scopeSelectionFiltersByMatchCountAndDateRanges() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-22T12:00:00Z"), ZoneOffset.UTC);
+        BoardSnapshot start = new BoardSnapshot(new int[24], 0, 0, 0, 0);
+        CompletedTurn whiteTurn = new CompletedTurn(1, 1, Player.WHITE, List.of(3, 1), start, List.of(), start);
+
+        List<MatchStudyInput> matches = new ArrayList<>();
+        // Matches spanning last year, YTD, month, fortnight, week, day
+        String[] ids = {"m-400d", "m-200d", "m-45d", "m-20d", "m-10d", "m-4d", "m-12h"};
+        Instant[] times = {
+                Instant.parse("2025-11-17T12:00:00Z"),
+                Instant.parse("2026-06-05T12:00:00Z"),
+                Instant.parse("2026-11-07T12:00:00Z"),
+                Instant.parse("2026-12-02T12:00:00Z"),
+                Instant.parse("2026-12-12T12:00:00Z"),
+                Instant.parse("2026-12-18T12:00:00Z"),
+                Instant.parse("2026-12-22T00:00:00Z")
+        };
+        for (int i = 0; i < ids.length; i++) {
+            matches.add(new MatchStudyInput(ids[i], times[i], GameMode.ONE_PLAYER, CpuLevel.EXPERT,
+                    3, 0, 0, false, null, "CPU_Expert", List.of(whiteTurn), List.of(), "", Map.of()));
+        }
+
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_1, null, fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-12h");
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "missing", Player.WHITE, StudyScopePreset.LAST_1, null, fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-12h");
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_10, null, fixedClock))
+                .hasSize(7);
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.ALL, null, fixedClock))
+                .hasSize(7);
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_DAY, null, fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-12h");
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_WEEK, null, fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-4d", "m-12h");
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_FORTNIGHT, null, fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-10d", "m-4d", "m-12h");
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_MONTH, null, fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-20d", "m-10d", "m-4d", "m-12h");
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.YEAR_TO_DATE, null, fixedClock))
+                .hasSize(6);
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.LAST_YEAR, null, fixedClock))
+                .hasSize(6);
+        assertThat(MatchStudyReportService.selectMatchesForScope(matches, "m-12h", Player.WHITE, StudyScopePreset.FROM_DATE, "2026-12-10", fixedClock))
+                .extracting(MatchStudyInput::gameId).containsExactly("m-10d", "m-4d", "m-12h");
+
+        assertThatThrownBy(() -> MatchStudyReportService.selectMatchesForScope(
+                matches, "m-12h", Player.WHITE, StudyScopePreset.FROM_DATE, "not-a-date", fixedClock))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void multiMatchTrendDetectionIdentifiesImprovingAndWorseningAreasAndMergesGeminiHighlights() {
+        MoveAnalysisService moveAnalysisService = mock(MoveAnalysisService.class);
+        GeminiStudyClient geminiClient = mock(GeminiStudyClient.class);
+        when(geminiClient.isConfigured()).thenReturn(true);
+
+        GeminiStudyNarrative narrative = new GeminiStudyNarrative(
+                "Race sharpening, holding games slipping",
+                "Across 4 matches your racing improved while holding games drifted worse.",
+                "Earlier matches leaked in races; recent matches shifted errors into holding games.",
+                List.of(new TrendHighlight("Race", "Cleaner bear-offs.", "0.1000 -> 0.0000", "Keep it up.")),
+                List.of(new TrendHighlight("Holding Game", "More loose blots.", "0.0000 -> 0.1200", "Count direct shots.")),
+                List.of("Much stronger racing decisions."),
+                List.of(),
+                List.of(),
+                "No cube events.",
+                List.of(new StudyDrill("Anchor Safety", "Holding Game", "Check shots before leaving anchor.", "0 blunders.")),
+                "Protect holding-game blots."
+        );
+        when(geminiClient.generateStudyNarrative(eq("gemini-4-hydrogen"), anyString()))
+                .thenReturn(new GeminiNarrativeResult("int-multi-1", "gemini-4-hydrogen", narrative));
+
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-22T12:00:00Z"), ZoneOffset.UTC);
+        MatchStudyReportService service = new MatchStudyReportService(moveAnalysisService, geminiClient, null, fixedClock);
+        BoardSnapshot start = new BoardSnapshot(new int[24], 0, 0, 0, 0);
+
+        CompletedTurn raceTurn = new CompletedTurn(1, 1, Player.WHITE, List.of(6, 5), start, List.of(), start);
+        CompletedTurn holdTurn = new CompletedTurn(1, 2, Player.WHITE, List.of(6, 4), start, List.of(), start);
+
+        // Earlier 2 matches: bad race (0.10 loss), perfect holding (0.00 loss)
+        MoveAnalysisResponse earlyRace = buildAnalysis(1, 1, Player.WHITE, List.of(6, 5), "6/1", "13/8", 0.10, BlunderLevel.BLUNDER, false, "race");
+        MoveAnalysisResponse earlyHold = buildAnalysis(1, 2, Player.WHITE, List.of(6, 4), "24/18", "24/18", 0.00, BlunderLevel.NONE, true, "holding");
+
+        // Recent 2 matches: perfect race (0.00 loss), bad holding (0.12 loss)
+        MoveAnalysisResponse recentRace = buildAnalysis(1, 1, Player.WHITE, List.of(6, 5), "13/8", "13/8", 0.00, BlunderLevel.NONE, true, "race");
+        MoveAnalysisResponse recentHold = buildAnalysis(1, 2, Player.WHITE, List.of(6, 4), "24/14", "24/18", 0.12, BlunderLevel.BLUNDER, false, "holding");
+
+        List<MatchStudyInput> live = List.of(
+                new MatchStudyInput("m1", Instant.parse("2026-12-10T10:00:00Z"), GameMode.ONE_PLAYER, CpuLevel.EXPERT,
+                        3, 3, 1, true, Player.WHITE, "CPU_Expert", List.of(raceTurn, holdTurn), List.of(), "",
+                        Map.of("1:1", earlyRace, "1:2", earlyHold)),
+                new MatchStudyInput("m2", Instant.parse("2026-12-12T10:00:00Z"), GameMode.ONE_PLAYER, CpuLevel.EXPERT,
+                        3, 1, 3, true, Player.BLACK, "CPU_Expert", List.of(raceTurn, holdTurn), List.of(), "",
+                        Map.of("1:1", earlyRace, "1:2", earlyHold)),
+                new MatchStudyInput("m3", Instant.parse("2026-12-18T10:00:00Z"), GameMode.ONE_PLAYER, CpuLevel.EXPERT,
+                        3, 3, 0, true, Player.WHITE, "CPU_Expert", List.of(raceTurn, holdTurn), List.of(), "",
+                        Map.of("1:1", recentRace, "1:2", recentHold)),
+                new MatchStudyInput("m4", Instant.parse("2026-12-21T10:00:00Z"), GameMode.ONE_PLAYER, CpuLevel.EXPERT,
+                        3, 3, 2, true, Player.WHITE, "CPU_Expert", List.of(raceTurn, holdTurn), List.of(), "",
+                        Map.of("1:1", recentRace, "1:2", recentHold))
+        );
+
+        MatchStudyReportResponse report = service.generateMultiMatchReport(
+                "m4", live, new StudyReportRequest(Player.WHITE, "gemini-4-hydrogen", 0.08, StudyScopePreset.LAST_10, null));
+
+        assertThat(report.matchesAnalyzed()).isEqualTo(4);
+        assertThat(report.matchesWon()).isEqualTo(3);
+        assertThat(report.matchesLost()).isEqualTo(1);
+        assertThat(report.matchTimeline()).hasSize(4);
+        assertThat(report.trends().improvingAreas())
+                .extracting(a -> a.areaKey())
+                .contains("race");
+        assertThat(report.trends().worseningAreas())
+                .extracting(a -> a.areaKey())
+                .contains("holding");
+        assertThat(report.trends().trendSummary()).contains("Earlier matches leaked");
+        assertThat(report.trends().improvingHighlights().get(0).area()).isEqualTo("Race");
+        assertThat(report.trends().worseningAlerts().get(0).area()).isEqualTo("Holding Game");
+        assertThat(report.trends().prDelta()).isGreaterThan(0.0);
+    }
+
+    @Test
+    void mixedSubjectPlayerPerspectivesScoreWinsLossesAndTurnsPerMatch() {
+        MoveAnalysisService moveAnalysisService = mock(MoveAnalysisService.class);
+        GeminiStudyClient geminiClient = mock(GeminiStudyClient.class);
+        when(geminiClient.isConfigured()).thenReturn(false);
+
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-22T12:00:00Z"), ZoneOffset.UTC);
+        MatchStudyReportService service = new MatchStudyReportService(moveAnalysisService, geminiClient, null, fixedClock);
+        BoardSnapshot start = new BoardSnapshot(new int[24], 0, 0, 0, 0);
+
+        CompletedTurn whiteTurn = new CompletedTurn(1, 1, Player.WHITE, List.of(3, 1), start, List.of(), start);
+        CompletedTurn blackTurn = new CompletedTurn(1, 2, Player.BLACK, List.of(6, 4), start, List.of(), start);
+
+        MoveAnalysisResponse whiteEval = buildAnalysis(1, 1, Player.WHITE, List.of(3, 1), "8/5 6/5", "8/5 6/5",
+                0.0, BlunderLevel.NONE, true, "contact");
+        MoveAnalysisResponse blackEval = buildAnalysis(1, 2, Player.BLACK, List.of(6, 4), "24/14", "24/18",
+                0.12, BlunderLevel.BLUNDER, false, "holding");
+
+        List<MatchStudyInput> matches = List.of(
+                new MatchStudyInput("m-white-win", Instant.parse("2026-12-20T10:00:00Z"), GameMode.TWO_PLAYER, CpuLevel.EXPERT,
+                        7, 7, 3, true, Player.WHITE, "OppOne", List.of(whiteTurn), List.of(), "",
+                        Map.of("1:1", whiteEval), Player.WHITE),
+                new MatchStudyInput("m-black-win", Instant.parse("2026-12-21T10:00:00Z"), GameMode.TWO_PLAYER, CpuLevel.EXPERT,
+                        7, 2, 7, true, Player.BLACK, "OppTwo", List.of(blackTurn), List.of(), "",
+                        Map.of("1:2", blackEval), Player.BLACK)
+        );
+
+        MatchStudyReportResponse report = service.generateMultiMatchReport(
+                "m-black-win", matches, new StudyReportRequest(Player.WHITE, "gemini-4-hydrogen", 0.08, StudyScopePreset.ALL, null));
+
+        assertThat(report.matchesAnalyzed()).isEqualTo(2);
+        assertThat(report.matchesWon()).isEqualTo(2);
+        assertThat(report.matchesLost()).isEqualTo(0);
+        assertThat(report.stats().totalTurnsAnalyzed()).isEqualTo(2);
+        assertThat(report.matchTimeline()).allSatisfy(pt -> assertThat(pt.playerWon()).isTrue());
     }
 
     private static MoveAnalysisResponse buildAnalysis(
