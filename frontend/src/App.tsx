@@ -61,6 +61,7 @@ import {
   MoveSuggestionResponse,
   Player,
   StudyChatMessage,
+  StudyScopePreset,
 } from './types/game';
 import { playSoundEffect } from './utils/soundEffects';
 import './App.css';
@@ -224,6 +225,11 @@ export const App: React.FC = () => {
   const [studyReportError, setStudyReportError] = useState<string | null>(null);
   const [studyModel, setStudyModel] = useState<GeminiModelId>('gemini-4-hydrogen');
   const [studyPlayer, setStudyPlayer] = useState<Player>('WHITE');
+  const [studyScope, setStudyScope] = useState<StudyScopePreset>('LAST_1');
+  const [studyFromDate, setStudyFromDate] = useState<string>(() => {
+    const d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10);
+  });
   const [studyChatMessages, setStudyChatMessages] = useState<StudyChatMessage[]>([]);
   const [studyChatLoading, setStudyChatLoading] = useState(false);
   const [studyChatError, setStudyChatError] = useState<string | null>(null);
@@ -1107,10 +1113,14 @@ export const App: React.FC = () => {
   const handleGenerateStudyReport = async (overrides?: {
     model?: GeminiModelId;
     player?: Player;
+    scope?: StudyScopePreset;
+    fromDate?: string;
   }) => {
     if (!game) return;
     const modelToUse = overrides?.model ?? studyModel;
     const playerToUse = overrides?.player ?? studyPlayer;
+    const scopeToUse = overrides?.scope ?? studyScope;
+    const fromDateToUse = overrides?.fromDate ?? studyFromDate;
     setStudyReportLoading(true);
     setStudyReportError(null);
     setStudyChatMessages([]);
@@ -1120,6 +1130,8 @@ export const App: React.FC = () => {
         player: playerToUse,
         model: modelToUse,
         blunderThreshold,
+        scope: scopeToUse,
+        ...(scopeToUse === 'FROM_DATE' ? { fromDate: fromDateToUse } : {}),
       });
       setStudyReport(result);
     } catch (err) {
@@ -1138,6 +1150,7 @@ export const App: React.FC = () => {
       studyReport &&
       studyReport.gameId === game.id &&
       studyReport.analyzedPlayer === studyPlayer &&
+      studyReport.scope === studyScope &&
       (studyReport.model === studyModel || studyReport.provider !== 'gemini');
     if (!cacheValid && !studyReportLoading) {
       void handleGenerateStudyReport();
@@ -1443,7 +1456,7 @@ export const App: React.FC = () => {
               setResignModalOpen(true);
             }}
             onOpenStudyReport={handleOpenStudyReport}
-            canStudyReport={game.matchStarted}
+            canStudyReport={true}
           />
           <div className={`game-main ${analysisEnabled ? 'game-main-with-analysis' : ''}`}>
             <Board
@@ -1602,8 +1615,12 @@ export const App: React.FC = () => {
           error={studyReportError}
           selectedModel={studyModel}
           selectedPlayer={studyPlayer}
+          selectedScope={studyScope}
+          selectedFromDate={studyFromDate}
           onChangeModel={setStudyModel}
           onChangePlayer={setStudyPlayer}
+          onChangeScope={setStudyScope}
+          onChangeFromDate={setStudyFromDate}
           onGenerate={(overrides) => void handleGenerateStudyReport(overrides)}
           onClose={() => setStudyReportOpen(false)}
           onInspectMoment={handleInspectStudyMoment}

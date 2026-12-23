@@ -22,6 +22,7 @@ import java.time.Instant;
                 @Index(name = "idx_matches_user_id", columnList = "user_id"),
                 @Index(name = "idx_matches_user_length", columnList = "user_id, match_length"),
                 @Index(name = "idx_matches_user_updated", columnList = "user_id, updated_at"),
+                @Index(name = "idx_matches_user_started", columnList = "user_id, started_at"),
                 @Index(name = "idx_matches_import_hash", columnList = "import_content_hash"),
                 @Index(name = "idx_matches_external_id", columnList = "source_site, external_match_id")
         }
@@ -97,6 +98,10 @@ public class MatchEntity {
 
     @Column(name = "player2_name", length = 64)
     private String player2Name;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "user_perspective", length = 16)
+    private Player userPerspective;
 
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
@@ -276,6 +281,14 @@ public class MatchEntity {
 
     public void setPlayer2Name(String player2Name) {
         this.player2Name = player2Name;
+    }
+
+    public Player getUserPerspective() {
+        return userPerspective;
+    }
+
+    public void setUserPerspective(Player userPerspective) {
+        this.userPerspective = userPerspective;
     }
 
     public Instant getStartedAt() {

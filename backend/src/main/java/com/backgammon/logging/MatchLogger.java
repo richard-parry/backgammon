@@ -435,8 +435,10 @@ public class MatchLogger {
         double pr = report.stats() != null ? report.stats().estimatedPr() : 0.0;
         String details = String.format(
                 java.util.Locale.ROOT,
-                "player=%s provider=%s model=%s turns=%d blunders=%d pr=%.1f durationMs=%d",
+                "player=%s scope=%s matches=%d provider=%s model=%s turns=%d blunders=%d pr=%.1f durationMs=%d",
                 report.analyzedPlayer(),
+                report.scope() != null ? report.scope() : "LAST_1",
+                report.matchesAnalyzed(),
                 safe(report.provider()),
                 safe(report.model()),
                 turns,

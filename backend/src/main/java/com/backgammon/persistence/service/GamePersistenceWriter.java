@@ -272,6 +272,7 @@ public class GamePersistenceWriter {
         match.setExternalMatchId(parsed.externalMatchId());
         match.setPlayer1Name(parsed.player1Name());
         match.setPlayer2Name(parsed.player2Name());
+        match.setUserPerspective(resolvedPerspective);
         match.setUpdatedAt(now);
         match.setCompletedAt(parsed.status() == GameStatus.FINISHED ? now : null);
         match = matchRepository.save(match);

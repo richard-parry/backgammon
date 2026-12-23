@@ -47,7 +47,7 @@ public final class JellyfishMatParser {
     private static final Pattern MERGED_MOVE_SPLIT = Pattern.compile("(?<=\\S)\\s+(?=\\d+\\)\\s)");
 
     private static final Pattern ACTION_TOKEN = Pattern.compile(
-            "(?<roll>([1-6])([1-6]):((?:\\s+(?:(?:bar|25|[1-9]|1[0-9]|2[0-4])/(?:off|0|[1-9]|1[0-9]|2[0-4])\\*?(?:\\(\\d+\\))?)|(?:\\s+Cannot\\s+Move))*))"
+            "(?<roll>([1-6])([1-6]):((?:\\s+(?:(?:bar|25|2[0-4]|1[0-9]|[1-9])/(?:off|0|2[0-4]|1[0-9]|[1-9])\\*?(?:\\(\\d+\\))?)|(?:\\s+Cannot\\s+Move))*))"
                     + "|(?<double>Doubles\\s*=>\\s*(\\d+))"
                     + "|(?<takes>\\bTakes\\b)"
                     + "|(?<drops>\\bDrops\\b)"
@@ -57,7 +57,7 @@ public final class JellyfishMatParser {
     );
 
     private static final Pattern MOVE_PART = Pattern.compile(
-            "(bar|25|[1-9]|1[0-9]|2[0-4])/(off|0|[1-9]|1[0-9]|2[0-4])\\*?(?:\\((\\d+)\\))?",
+            "(bar|25|2[0-4]|1[0-9]|[1-9])/(off|0|2[0-4]|1[0-9]|[1-9])\\*?(?:\\((\\d+)\\))?",
             Pattern.CASE_INSENSITIVE
     );
 

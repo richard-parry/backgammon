@@ -2872,6 +2872,241 @@ ul.board-mistake-reasons {
   }
 }
 
+/* === Multi-Match Study Report Range Controls & Trends === */
+.study-scope-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  background: #211c18;
+  border: 1px solid #463c34;
+  border-radius: 9px;
+  padding: 0.65rem 0.85rem;
+}
+
+.study-scope-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.study-scope-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  min-width: 60px;
+}
+
+.study-scope-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.study-date-picker-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.25rem;
+}
+
+.study-date-input {
+  background: #171310;
+  border: 1px solid #574c42;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 0.22rem 0.45rem;
+  font-size: 0.78rem;
+  color-scheme: dark;
+}
+
+.study-date-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.study-sub-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.study-trends-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.study-trend-banner {
+  background: #211c18;
+  border: 1px solid #463c34;
+  border-radius: 8px;
+  padding: 0.78rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.study-trend-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.study-trend-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.study-trend-summary-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.trend-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.trend-pill-up {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.trend-pill-down {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+}
+
+.trend-pill-flat {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+}
+
+.study-trend-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+
+.study-trend-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.trend-heading-up {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #86efac;
+}
+
+.trend-heading-down {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fca5a5;
+}
+
+.study-trend-card {
+  background: #211c18;
+  border: 1px solid #463c34;
+  border-radius: 8px;
+  padding: 0.68rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.study-trend-card-up {
+  border-left: 3px solid #22c55e;
+}
+
+.study-trend-card-down {
+  border-left: 3px solid #ef4444;
+}
+
+.study-trend-card-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.study-trend-evidence {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.study-chart-card {
+  background: #211c18;
+  border: 1px solid #463c34;
+  border-radius: 8px;
+  padding: 0.75rem 0.9rem;
+}
+
+.study-chart-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+}
+
+.study-chart-header h4 {
+  margin: 0;
+  font-size: 0.86rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.study-pr-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.study-match-table-wrap {
+  overflow-x: auto;
+  max-height: 240px;
+}
+
+.study-match-table td code {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .study-trend-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Authentication */
 
 .auth-page {

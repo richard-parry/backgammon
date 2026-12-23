@@ -1,0 +1,24 @@
+; [Site "Backgammon"]
+; [Match ID "e2712d40-d042-43f9-b6cf-b4c42f84c45e"]
+; [Player 1 "White"]
+; [Player 2 "CPU_Expert"]
+; [EventDate "2026.12.22"]
+; [EventTime "03.15"]
+; [Variation "Backgammon"]
+; [Unrated "Off"]
+; [Crawford "On"]
+; [CubeLimit "64"]
+
+3 point match
+
+ Game 1
+ White : 0                       CPU_Expert : 0
+  1) 64: 8/2 6/2                 21: 6/5 13/11
+  2) 55: 8/3 8/3 13/8 13/8       62: 13/11 11/5
+  3) 54: 13/8 13/9               64: 11/7 13/7
+  4) 21: 9/7 8/7                  Doubles => 2
+  5)  Takes                      32: 13/10 13/11
+  6) 21: 24/22 13/12             31: 6/3 11/10
+  7) 66:                         41: 8/4 4/3
+  8) 66:                         54: 24/20 20/15
+  9) 43: 25/21 24/21             53: 24/21 15/10

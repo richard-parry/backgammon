@@ -679,7 +679,7 @@ export async function generateStudyReport(
     },
     'generateStudyReport',
     id,
-    110000,
+    300000,
   );
 }
 

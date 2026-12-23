@@ -35,3 +35,28 @@ games/
 
 # Auth service H2 database files
 data/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+.eggs/
+*.whl
+pip-log.txt
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Temporary and debug files/directories
+tmp/
+temp/
+*.tmp
+bg-debug/

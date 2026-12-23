@@ -126,7 +126,8 @@ Both services open their on-disk H2 databases with `;AUTO_SERVER=TRUE`, so exter
 Click **Study Report** in the controls bar, analysis panel, or **Options** menu to generate a full-match review powered by GNU Backgammon neural network evaluations and the **Gemini Interactions API** (`com.google.genai:google-genai:2.6.0`).
 
 - **Models**: Choose between **Fast · Hydrogen** (`gemini-4-hydrogen`, default) and **Deep · Neon** (`gemini-4-neon`).
-- **Features**: Estimated PR & skill tier, position-type equity loss breakdown, recurring leaks, interactive key moments (**Before / Played / Best** board preview), personalized study drills, Markdown export (`.md`), and stateful **Ask Coach** follow-up Q&A.
+- **Match Ranges & Trends**: Analyze **Last Match**, **Previous 10 / 50 / 100 Matches**, or date ranges (**Last Day**, **Last Week**, **Fortnight**, **Last Month**, **Year to Date**, **Last Year**, or **From Selected Date**). Multi-match reports replay saved Jellyfish `.mat` history from `games/` (cached under `games/.study-cache`), plot PR over time, and compare earlier vs. recent halves to highlight areas **getting better** and **getting worse**.
+- **Features**: Estimated PR & skill tier, win/loss record, position-type equity loss & trend breakdown, recurring leaks, interactive key moments (**Before / Played / Best** board preview), personalized study drills, Markdown export (`.md`), and stateful **Ask Coach** follow-up Q&A.
 - **Configuration**: Set `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) in your environment before starting the backend:
 
 ```powershell
