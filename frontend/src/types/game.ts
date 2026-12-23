@@ -688,3 +688,156 @@ export const BOARD_THEMES: BoardTheme[] = [
     pointLight: '#e4e0cc',
   },
 ];
+
+export type GameWinType = 'SINGLE' | 'GAMMON' | 'BACKGAMMON' | 'DOUBLE_DROP' | 'RESIGN';
+
+export interface MatchSummaryDto {
+  id: string;
+  userId: string;
+  username: string;
+  gameMode: GameMode;
+  cpuLevel: CpuLevel;
+  matchLength: number;
+  whiteScore: number;
+  blackScore: number;
+  currentGameNumber: number;
+  status: GameStatus;
+  winner: Player | null;
+  userWon: boolean | null;
+  gamesPlayed: number;
+  startedAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  player1Name: string;
+  player2Name: string;
+  userPerspective: Player;
+  sourceSite: string | null;
+  starred: boolean;
+  whitePr: number | null;
+  blackPr: number | null;
+}
+
+export interface MatchHistoryPageDto {
+  items: MatchSummaryDto[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasMore: boolean;
+  availableMatchLengths: number[];
+}
+
+export interface CubeActionOption {
+  action: string;
+  label: string;
+  equity: number;
+  equityDiff: number;
+  isPlayed: boolean;
+  isBest: boolean;
+}
+
+export interface CubeAnalysisDto {
+  cubeAvailable: boolean;
+  unavailableReason: string | null;
+  currentCubeValue: number;
+  proposedCubeValue: number;
+  cubeOwner: Player | null;
+  crawfordGame: boolean;
+  winProb: number;
+  winGammonProb: number;
+  winBackgammonProb: number;
+  loseProb: number;
+  loseGammonProb: number;
+  loseBackgammonProb: number;
+  cubelessEquity: number;
+  playedAction: string;
+  bestAction: string;
+  equityLoss: number;
+  blunderLevel: BlunderLevel;
+  blunderLabel: string;
+  isMistake: boolean;
+  isBlunder: boolean;
+  options: CubeActionOption[];
+}
+
+export interface AnalyzedMoveEntry {
+  id: string;
+  gameNumber: number;
+  turnNumber: number;
+  eventIndex: number;
+  kind: 'CHECKER' | 'DOUBLE' | 'TAKE' | 'DROP' | string;
+  player: Player;
+  dice: number[];
+  whiteScore: number;
+  blackScore: number;
+  cubeValue: number;
+  cubeOwner: Player | null;
+  crawfordGame: boolean;
+  boardBefore: BoardPreview;
+  whitePipCount: number;
+  blackPipCount: number;
+  playedNotation: string;
+  bestNotation: string;
+  equityLoss: number;
+  blunderLevel: BlunderLevel;
+  blunderLabel: string;
+  isBestMove: boolean;
+  isMistake: boolean;
+  isBlunder: boolean;
+  forcedMove: boolean;
+  plies: number;
+  positionType: string;
+  playedMove: CandidateMoveDto | null;
+  bestMove: CandidateMoveDto | null;
+  topMoves: CandidateMoveDto[];
+  cubeAnalysis: CubeAnalysisDto;
+  explanation: ExplanationResult | null;
+}
+
+export interface AnalyzedGameDto {
+  gameNumber: number;
+  startWhiteScore: number;
+  startBlackScore: number;
+  endWhiteScore: number;
+  endBlackScore: number;
+  winner: Player | null;
+  pointsAwarded: number;
+  winType: GameWinType | null;
+  crawfordGame: boolean;
+  moves: AnalyzedMoveEntry[];
+}
+
+export interface PlayerMatchStatsDto {
+  player: Player;
+  name: string;
+  elo: string | null;
+  pr: number;
+  skillTier: string;
+  totalCheckerMoves: number;
+  bestMoves: number;
+  mistakes: number;
+  blunders: number;
+  totalCheckerLoss: number;
+  cubeDecisions: number;
+  cubeMistakes: number;
+  cubeBlunders: number;
+  totalCubeLoss: number;
+}
+
+export interface FullMatchAnalysisResponse {
+  matchId: string;
+  matchLength: number;
+  whiteScore: number;
+  blackScore: number;
+  status: GameStatus;
+  winner: Player | null;
+  userPerspective: Player;
+  sourceSite: string | null;
+  playedAt: string;
+  starred: boolean;
+  plies: number;
+  whiteStats: PlayerMatchStatsDto;
+  blackStats: PlayerMatchStatsDto;
+  games: AnalyzedGameDto[];
+  durationMs: number;
+}

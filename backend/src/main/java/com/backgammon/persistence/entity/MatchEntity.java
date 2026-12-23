@@ -103,6 +103,15 @@ public class MatchEntity {
     @Column(name = "user_perspective", length = 16)
     private Player userPerspective;
 
+    @Column(name = "starred")
+    private Boolean starred;
+
+    @Column(name = "white_pr")
+    private Double whitePr;
+
+    @Column(name = "black_pr")
+    private Double blackPr;
+
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
@@ -289,6 +298,30 @@ public class MatchEntity {
 
     public void setUserPerspective(Player userPerspective) {
         this.userPerspective = userPerspective;
+    }
+
+    public boolean isStarred() {
+        return Boolean.TRUE.equals(starred);
+    }
+
+    public void setStarred(boolean starred) {
+        this.starred = starred;
+    }
+
+    public Double getWhitePr() {
+        return whitePr;
+    }
+
+    public void setWhitePr(Double whitePr) {
+        this.whitePr = whitePr;
+    }
+
+    public Double getBlackPr() {
+        return blackPr;
+    }
+
+    public void setBlackPr(Double blackPr) {
+        this.blackPr = blackPr;
     }
 
     public Instant getStartedAt() {

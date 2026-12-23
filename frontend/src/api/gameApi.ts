@@ -3,15 +3,20 @@ import {
   notifyUnauthorized,
 } from './authApi';
 import {
+  AnalyzedMoveEntry,
   AnalyzeTurnRequest,
   CreateGameRequest,
   DoubleResponseRequest,
   DoubleSuggestionResponse,
   ExplanationResult,
+  FullMatchAnalysisResponse,
   GameSettingsRequest,
   GameState,
+  GameStatus,
   GeminiStatusResponse,
+  MatchHistoryPageDto,
   MatchStudyReportResponse,
+  MatchSummaryDto,
   MoveAnalysisResponse,
   MoveBatchRequest,
   MoveRequest,
@@ -32,6 +37,7 @@ const API_ORIGIN =
       : '';
 
 const API_BASE = `${API_ORIGIN}/api/games`;
+const MATCHES_API_BASE = `${API_ORIGIN}/api/matches`;
 const CLIENT_LOGS_URL = `${API_ORIGIN}/api/client-logs`;
 const REQUEST_TIMEOUT_MS = 15000;
 const SYNC_TIMEOUT_MS = 6000;
@@ -697,5 +703,145 @@ export async function askStudyReportFollowUp(
     'askStudyReportFollowUp',
     id,
     90000,
+  );
+}
+
+export async function listMatchHistory(params?: {
+  matchLength?: number;
+  status?: GameStatus;
+  starred?: boolean;
+  hasMoves?: boolean;
+}): Promise<MatchSummaryDto[]> {
+  const qs = new URLSearchParams();
+  if (params?.matchLength !== undefined) qs.set('matchLength', String(params.matchLength));
+  if (params?.status) qs.set('status', params.status);
+  if (params?.starred !== undefined) qs.set('starred', String(params.starred));
+  if (params?.hasMoves !== undefined) qs.set('hasMoves', String(params.hasMoves));
+  const query = qs.toString();
+  return analysisFetchJson<MatchSummaryDto[]>(
+    `${MATCHES_API_BASE}${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+    'listMatchHistory',
+    'history',
+    15000,
+  );
+}
+
+export async function listMatchHistoryPage(params?: {
+  page?: number;
+  size?: number;
+  matchLength?: number;
+  status?: GameStatus;
+  starred?: boolean;
+  source?: string;
+  hasMoves?: boolean;
+}): Promise<MatchHistoryPageDto> {
+  const qs = new URLSearchParams();
+  if (params?.page !== undefined) qs.set('page', String(params.page));
+  if (params?.size !== undefined) qs.set('size', String(params.size));
+  if (params?.matchLength !== undefined) qs.set('matchLength', String(params.matchLength));
+  if (params?.status) qs.set('status', params.status);
+  if (params?.starred !== undefined) qs.set('starred', String(params.starred));
+  if (params?.source) qs.set('source', params.source);
+  if (params?.hasMoves !== undefined) qs.set('hasMoves', String(params.hasMoves));
+  const query = qs.toString();
+  return analysisFetchJson<MatchHistoryPageDto>(
+    `${MATCHES_API_BASE}/page${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+    'listMatchHistoryPage',
+    'history',
+    15000,
+  );
+}
+
+export async function toggleMatchStar(
+  matchId: string,
+  starred?: boolean,
+): Promise<MatchSummaryDto> {
+  return analysisFetchJson<MatchSummaryDto>(
+    `${MATCHES_API_BASE}/${matchId}/star`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(starred !== undefined ? { starred } : {}),
+    },
+    'toggleMatchStar',
+    matchId,
+    10000,
+  );
+}
+
+export async function exportHistoricalMatchMat(
+  matchId: string,
+): Promise<{ filename: string; content: string }> {
+  const url = `${MATCHES_API_BASE}/${matchId}/export/mat`;
+  const start = performance.now();
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: withAuthHeaders(),
+      signal: controller.signal,
+    });
+    const durationMs = Math.round(performance.now() - start);
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const text = await response.text();
+        if (text) {
+          message = text.slice(0, 200);
+        }
+      } catch {
+        // ignore
+      }
+      if (response.status === 401) {
+        notifyUnauthorized();
+      }
+      throw new ApiError(message, { status: response.status, method: 'GET', url, durationMs });
+    }
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const filename = match?.[1] ?? `backgammon-${matchId.slice(0, 8)}.mat`;
+    const content = await response.text();
+    return { filename, content };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+export async function getFullMatchAnalysis(
+  matchId: string,
+  plies = 0,
+): Promise<FullMatchAnalysisResponse> {
+  return analysisFetchJson<FullMatchAnalysisResponse>(
+    `${MATCHES_API_BASE}/${matchId}/analysis?plies=${plies}`,
+    { method: 'GET' },
+    'getFullMatchAnalysis',
+    matchId,
+    120000,
+  );
+}
+
+export async function getMatchTurnDetail(
+  matchId: string,
+  gameNumber: number,
+  eventIndex: number,
+  options?: { plies?: number; includeExplanation?: boolean },
+): Promise<AnalyzedMoveEntry> {
+  const plies = options?.plies ?? 1;
+  const includeExplanation = options?.includeExplanation ?? true;
+  const qs = new URLSearchParams({
+    gameNumber: String(gameNumber),
+    eventIndex: String(eventIndex),
+    plies: String(plies),
+    includeExplanation: String(includeExplanation),
+  });
+  return analysisFetchJson<AnalyzedMoveEntry>(
+    `${MATCHES_API_BASE}/${matchId}/analysis/turn?${qs.toString()}`,
+    { method: 'GET' },
+    'getMatchTurnDetail',
+    matchId,
+    45000,
   );
 }

@@ -35,6 +35,7 @@ import { AnalysisPanel, AnalysisSessionStats } from './components/AnalysisPanel'
 import { AuthScreen } from './components/AuthScreen';
 import { Board } from './components/Board';
 import { Controls } from './components/Controls';
+import { MatchHistoryPage } from './components/MatchHistoryPage';
 import { MatchStudyReportModal } from './components/MatchStudyReportModal';
 import { NewMatchModal } from './components/NewMatchModal';
 import { OptionsMenu } from './components/OptionsMenu';
@@ -180,6 +181,7 @@ export const App: React.FC = () => {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [activePage, setActivePage] = useState<'play' | 'analysis'>('play');
   const [game, setGame] = useState<GameState | null>(null);
   const [selectedFrom, setSelectedFrom] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -710,6 +712,7 @@ export const App: React.FC = () => {
     setUnauthorizedHandler(() => {
       didInitRef.current = false;
       setAuthUser(null);
+      setActivePage('play');
       setGame(null);
       setSelectedFrom(null);
       setError(null);
@@ -734,6 +737,7 @@ export const App: React.FC = () => {
     await logoutUser(token);
     didInitRef.current = false;
     setAuthUser(null);
+    setActivePage('play');
     setGame(null);
     setSelectedFrom(null);
     setError(null);
@@ -1359,9 +1363,29 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className={`app ${analysisEnabled ? 'app-with-analysis' : ''}`}>
+    <div className={`app ${analysisEnabled || activePage === 'analysis' ? 'app-with-analysis' : ''}`}>
       <header className="app-header">
-        <h1>Backgammon</h1>
+        <div className="header-brand-group">
+          <h1>Backgammon</h1>
+          <nav className="segmented-control header-nav-toggle" aria-label="Primary navigation">
+            <button
+              type="button"
+              className={`segmented-btn ${activePage === 'play' ? 'segmented-btn-active' : ''}`}
+              onClick={() => setActivePage('play')}
+              aria-current={activePage === 'play' ? 'page' : undefined}
+            >
+              Play
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${activePage === 'analysis' ? 'segmented-btn-active' : ''}`}
+              onClick={() => setActivePage('analysis')}
+              aria-current={activePage === 'analysis' ? 'page' : undefined}
+            >
+              Analysis
+            </button>
+          </nav>
+        </div>
         <div className="header-actions">
           <div className="segmented-control header-mode-toggle" role="group" aria-label="Player mode">
             <button
@@ -1442,7 +1466,13 @@ export const App: React.FC = () => {
         </div>
       ) : null}
 
-      {game ? (
+      {activePage === 'analysis' ? (
+        <MatchHistoryPage
+          boardTheme={activeBoardTheme}
+          onChangeBoardTheme={handleChangeBoardTheme}
+          authUsername={authUser.username}
+        />
+      ) : game ? (
         <>
           <Controls
             game={game}

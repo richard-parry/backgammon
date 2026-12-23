@@ -30,7 +30,25 @@ public final class PersistenceModels {
             int gamesPlayed,
             Instant startedAt,
             Instant updatedAt,
-            Instant completedAt
+            Instant completedAt,
+            String player1Name,
+            String player2Name,
+            Player userPerspective,
+            String sourceSite,
+            boolean starred,
+            Double whitePr,
+            Double blackPr
+    ) {
+    }
+
+    public record MatchHistoryPageDto(
+            List<MatchSummaryDto> items,
+            int page,
+            int size,
+            long totalElements,
+            int totalPages,
+            boolean hasMore,
+            List<Integer> availableMatchLengths
     ) {
     }
 
