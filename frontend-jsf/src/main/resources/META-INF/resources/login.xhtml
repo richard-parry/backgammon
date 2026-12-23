@@ -1,0 +1,87 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets"
+                template="/templates/layout.xhtml">
+    <ui:define name="title">Sign In — Backgammon (JSF)</ui:define>
+    <ui:define name="body">
+        <div class="auth-page">
+            <h:form id="authForm" styleClass="auth-card">
+                <div class="auth-header">
+                    <h1 class="auth-title">Backgammon</h1>
+                    <p class="auth-subtitle">
+                        #{authBean.authMode eq 'login'
+                            ? 'Sign in to continue to the board (JSF edition).'
+                            : 'Create an account to start playing.'}
+                    </p>
+                </div>
+
+                <div class="segmented-control auth-mode-toggle" role="tablist" aria-label="Authentication mode">
+                    <h:commandLink action="#{authBean.switchMode('login')}"
+                                   styleClass="segmented-btn #{authBean.authMode eq 'login' ? 'segmented-btn-active' : ''}"
+                                   immediate="true">
+                        <f:ajax render="@form" />
+                        Sign In
+                    </h:commandLink>
+                    <h:commandLink action="#{authBean.switchMode('register')}"
+                                   styleClass="segmented-btn #{authBean.authMode eq 'register' ? 'segmented-btn-active' : ''}"
+                                   immediate="true">
+                        <f:ajax render="@form" />
+                        Create Account
+                    </h:commandLink>
+                </div>
+
+                <h:panelGroup rendered="#{not empty authBean.notice}" layout="block" styleClass="auth-notice">
+                    #{authBean.notice}
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{not empty authBean.error}" layout="block" styleClass="auth-error">
+                    #{authBean.error}
+                </h:panelGroup>
+
+                <div class="auth-form">
+                    <label class="auth-field">
+                        <span class="auth-label">Username</span>
+                        <h:inputText id="username" value="#{authBean.username}" styleClass="auth-input"
+                                     autocomplete="username" />
+                    </label>
+
+                    <label class="auth-field">
+                        <span class="auth-label">Password</span>
+                        <h:inputSecret id="password" value="#{authBean.password}" styleClass="auth-input"
+                                       redisplay="false" />
+                    </label>
+
+                    <h:panelGroup rendered="#{authBean.authMode eq 'register'}" layout="block" styleClass="auth-field">
+                        <label class="auth-field">
+                            <span class="auth-label">Confirm Password</span>
+                            <h:inputSecret id="confirmPassword" value="#{authBean.confirmPassword}" styleClass="auth-input"
+                                           redisplay="false" />
+                        </label>
+                    </h:panelGroup>
+
+                    <h:commandButton value="#{authBean.authMode eq 'register' ? 'Create Account' : 'Sign In'}"
+                                     action="#{authBean.submitAuth}"
+                                     styleClass="btn btn-primary auth-submit-btn" />
+                </div>
+
+                <p class="auth-footer-hint">
+                    <h:panelGroup rendered="#{authBean.authMode eq 'login'}">
+                        New here?
+                        <h:commandLink action="#{authBean.switchMode('register')}" styleClass="auth-link-btn" immediate="true">
+                            <f:ajax render="@form" />
+                            Create an account
+                        </h:commandLink>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{authBean.authMode eq 'register'}">
+                        Already have an account?
+                        <h:commandLink action="#{authBean.switchMode('login')}" styleClass="auth-link-btn" immediate="true">
+                            <f:ajax render="@form" />
+                            Sign in
+                        </h:commandLink>
+                    </h:panelGroup>
+                </p>
+            </h:form>
+        </div>
+    </ui:define>
+</ui:composition>

@@ -1,0 +1,109 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <div class="match-history-page">
+        <div class="mh-sidebar">
+            <div class="mh-filters">
+                <h:commandLink action="#{matchHistoryBean.toggleStarFilter}"
+                               styleClass="mh-star-filter #{matchHistoryBean.starredOnly ? 'active' : ''}"
+                               title="Filter starred matches">
+                    <f:ajax render=":analysisForm:analysisRoot" />
+                    #{matchHistoryBean.starredOnly ? '★' : '☆'}
+                </h:commandLink>
+
+                <h:selectOneMenu value="#{matchHistoryBean.lengthFilter}" styleClass="mh-select">
+                    <f:selectItem itemValue="ALL" itemLabel="Length" />
+                    <f:selectItems value="#{matchHistoryBean.availableLengths}" var="len" itemValue="#{len}" itemLabel="#{len} pt" />
+                    <f:ajax listener="#{matchHistoryBean.applyFilters}" render=":analysisForm:analysisRoot" />
+                </h:selectOneMenu>
+
+                <h:selectOneMenu value="#{matchHistoryBean.sourceFilter}" styleClass="mh-select">
+                    <f:selectItem itemValue="ALL" itemLabel="Source" />
+                    <f:selectItem itemValue="IMPORTED" itemLabel="Imported" />
+                    <f:selectItem itemValue="ONE_PLAYER" itemLabel="vs CPU" />
+                    <f:selectItem itemValue="TWO_PLAYER" itemLabel="Local 2P" />
+                    <f:ajax listener="#{matchHistoryBean.applyFilters}" render=":analysisForm:analysisRoot" />
+                </h:selectOneMenu>
+            </div>
+
+            <h:panelGroup rendered="#{not empty matchHistoryBean.error}" layout="block" styleClass="mh-error">
+                <span>#{matchHistoryBean.error}</span>
+                <h:commandLink action="#{matchHistoryBean.reload}" styleClass="btn error-action-btn">
+                    <f:ajax render=":analysisForm:analysisRoot" />Retry
+                </h:commandLink>
+            </h:panelGroup>
+
+            <h:panelGroup rendered="#{not empty matchHistoryBean.analysisError}" layout="block" styleClass="mh-error">
+                <span>#{matchHistoryBean.analysisError}</span>
+                <h:commandLink action="#{matchHistoryBean.dismissAnalysisError}" styleClass="btn error-action-btn">
+                    <f:ajax render=":analysisForm:analysisRoot" />Dismiss
+                </h:commandLink>
+            </h:panelGroup>
+
+            <div class="mh-list">
+                <h:panelGroup rendered="#{empty matchHistoryBean.matches}" layout="block" styleClass="mh-empty">
+                    #{not matchHistoryBean.hasActiveFilter and matchHistoryBean.totalElements eq 0
+                        ? 'No saved matches with moves yet. Play a match or import a Jellyfish .mat file to analyze it here.'
+                        : 'No matches match the current filters.'}
+                </h:panelGroup>
+
+                <ui:repeat value="#{matchHistoryBean.matches}" var="m">
+                    <div class="mh-match-card">
+                        <h:commandLink action="#{matchHistoryBean.openMatch(m.id)}" styleClass="mh-card-rows" style="flex:1;text-decoration:none;color:inherit;">
+                            <f:ajax render=":analysisForm:analysisRoot" />
+                            <div class="mh-card-row">
+                                <span class="mh-score-box #{m.topWinner ? 'winner' : ''}">#{m.topScore}</span>
+                                <span class="mh-pr-badge #{matchHistoryBean.prToneClass(m.topPr)}"><span class="mh-pr-gem">◆</span>#{matchHistoryBean.formatPr(m.topPr)}</span>
+                                <span class="mh-player-name">#{m.topName}</span>
+                            </div>
+                            <div class="mh-card-row">
+                                <span class="mh-score-box #{m.bottomWinner ? 'winner' : ''}">#{m.bottomScore}</span>
+                                <span class="mh-pr-badge #{matchHistoryBean.prToneClass(m.bottomPr)}"><span class="mh-pr-gem">◆</span>#{matchHistoryBean.formatPr(m.bottomPr)}</span>
+                                <span class="mh-player-name">#{m.bottomName}</span>
+                            </div>
+                        </h:commandLink>
+                        <div class="mh-card-actions">
+                            <h:commandLink action="#{matchHistoryBean.toggleStar(m.id)}" styleClass="mh-icon-action #{m.starred ? 'starred' : ''}" title="Toggle star">
+                                <f:ajax render=":analysisForm:analysisRoot" />
+                                #{m.starred ? '★' : '☆'}
+                            </h:commandLink>
+                            <a class="mh-icon-action" href="#{request.contextPath}/downloads/match/#{m.id}/mat" title="Download Jellyfish .mat">↓</a>
+                        </div>
+                    </div>
+                </ui:repeat>
+
+                <h:panelGroup rendered="#{matchHistoryBean.hasMore}" layout="block" style="padding:0.75rem;text-align:center;">
+                    <h:commandLink action="#{matchHistoryBean.loadMore}" styleClass="btn">
+                        <f:ajax render=":analysisForm:analysisRoot" />Load More Matches
+                    </h:commandLink>
+                </h:panelGroup>
+            </div>
+        </div>
+
+        <div class="mh-preview-pane">
+            <div class="analysis-board-shell" style="#{authBean.activeBoardTheme.cssVariables}">
+                <div class="analysis-board-stage">
+                    <ui:include src="/fragments/analysis-board.xhtml" />
+                    <div class="analysis-board-preview-overlay">
+                        <div class="mh-change-board-wrap">
+                            <h:commandLink action="#{matchHistoryBean.toggleThemePicker}" styleClass="mh-change-board-btn">
+                                <f:ajax render=":analysisForm:analysisRoot" />↻ Change Board
+                            </h:commandLink>
+                            <h:panelGroup rendered="#{matchHistoryBean.themePickerOpen}" layout="block" styleClass="mh-theme-popover">
+                                <ui:repeat value="#{authBean.allBoardThemes}" var="t">
+                                    <h:commandLink action="#{matchHistoryBean.pickTheme(t.id)}"
+                                                   styleClass="mh-theme-option #{t.id eq authBean.boardThemeId ? 'active' : ''}">
+                                        <f:ajax render=":analysisForm:analysisRoot" />
+                                        <span class="mh-theme-dot" style="background-color:#{t.felt};border-color:#{t.frame};"></span>
+                                        <span>#{t.name}</span>
+                                    </h:commandLink>
+                                </ui:repeat>
+                            </h:panelGroup>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</ui:composition>

@@ -1,0 +1,347 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <div class="board-wrapper #{playBean.interactionPaused ? 'board-disabled' : ''} #{playBean.previewing ? 'board-preview-mode' : ''}"
+         style="#{authBean.activeBoardTheme.cssVariables}">
+
+        <h:panelGroup rendered="#{playBean.previewing and not empty playBean.previewLabel}" layout="block" styleClass="board-preview-banner">
+            <span>Viewing Preview: <strong>#{playBean.previewLabel}</strong></span>
+            <h:commandLink action="#{playBean.exitPreview}" styleClass="btn preview-exit-btn">
+                <f:ajax render=":playForm:playRoot" />
+                Return to Live Board
+            </h:commandLink>
+        </h:panelGroup>
+
+        <div class="board">
+            <!-- Left Half -->
+            <div class="board-half">
+                <div class="point-row">
+                    <ui:repeat value="#{playBean.topLeftPoints}" var="pt">
+                        <h:commandLink action="#{playBean.selectPoint(pt)}"
+                                       styleClass="#{playBean.getPointCssClass(pt, true)} #{playBean.effectiveDisabled ? 'disabled-link' : ''}"
+                                       title="#{playBean.getPointTitle(pt)}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="point-number">#{pt + 1}</span>
+                            <div class="checker-stack stack-top">
+                                <ui:repeat value="#{playBean.getPointCheckers(pt)}" var="ch">
+                                    <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                        <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+
+                <h:panelGroup rendered="#{not playBean.previewing and playBean.canDouble}" layout="block" styleClass="board-action-overlay">
+                    <h:commandLink action="#{playBean.offerDouble}" styleClass="btn board-double-btn"
+                                   title="Double stakes to #{playBean.game.cubeValue * 2}">
+                        <f:ajax render=":playForm:playRoot" />
+                        Double
+                    </h:commandLink>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{not playBean.previewing and not playBean.canDouble and playBean.showDoubleResponse}" layout="block" styleClass="board-action-overlay">
+                    <div class="board-double-response">
+                        <div class="double-prompt">Double to #{playBean.game.cubeValue * 2}?</div>
+                        <div class="double-response-actions">
+                            <h:commandLink action="#{playBean.respondDouble(true)}" styleClass="btn btn-primary">
+                                <f:ajax render=":playForm:playRoot" />
+                                Take
+                            </h:commandLink>
+                            <h:commandLink action="#{playBean.respondDouble(false)}" styleClass="btn btn-danger">
+                                <f:ajax render=":playForm:playRoot" />
+                                Drop
+                            </h:commandLink>
+                        </div>
+                    </div>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{not playBean.previewing and not playBean.canDouble and not playBean.showDoubleResponse and playBean.showUndoLeft}" layout="block" styleClass="board-action-overlay">
+                    <h:commandLink action="#{playBean.undoMove}" styleClass="btn board-undo-btn">
+                        <f:ajax render=":playForm:playRoot" />
+                        Undo
+                    </h:commandLink>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{playBean.showDiceOnLeft}" layout="block" styleClass="board-dice-overlay">
+                    <ui:repeat value="#{playBean.diceVisuals}" var="die">
+                        <div class="graphical-die #{playBean.game.diceOwner eq 'BLACK' ? 'die-black' : 'die-white'} #{die.used ? 'die-used' : ''}">
+                            <div class="pip-grid">
+                                <ui:repeat value="#{die.pipCells}" var="on">
+                                    <span class="pip #{on ? 'pip-visible' : ''}"></span>
+                                </ui:repeat>
+                            </div>
+                        </div>
+                    </ui:repeat>
+                </h:panelGroup>
+
+                <div class="point-row">
+                    <ui:repeat value="#{playBean.bottomLeftPoints}" var="pt">
+                        <h:commandLink action="#{playBean.selectPoint(pt)}"
+                                       styleClass="#{playBean.getPointCssClass(pt, false)} #{playBean.effectiveDisabled ? 'disabled-link' : ''}"
+                                       title="#{playBean.getPointTitle(pt)}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="point-number">#{pt + 1}</span>
+                            <div class="checker-stack stack-bottom">
+                                <ui:repeat value="#{playBean.getPointCheckers(pt)}" var="ch">
+                                    <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                        <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </div>
+
+            <!-- Center Bar -->
+            <h:commandLink action="#{playBean.selectPoint(-1)}"
+                           styleClass="#{playBean.barCssClass} #{playBean.effectiveDisabled ? 'disabled-link' : ''}"
+                           title="Bar">
+                <f:ajax render=":playForm:playRoot" />
+                <div class="bar-cube-slot bar-cube-top">
+                    <h:panelGroup rendered="#{playBean.game.matchLength gt 1 and playBean.game.cubeOwner eq 'BLACK'}" layout="block" styleClass="bar-cube bar-cube-owned">
+                        <span class="bar-cube-value">#{playBean.cubeDisplayValue}</span>
+                        <h:panelGroup rendered="#{playBean.game.crawfordGame}" styleClass="bar-cube-crawford">CR</h:panelGroup>
+                    </h:panelGroup>
+                </div>
+
+                <div class="bar-section">
+                    <span class="bar-pip">#{playBean.blackPips} pip</span>
+                    <span class="bar-count">B: #{playBean.displayBlackBar}</span>
+                    <ui:repeat value="#{playBean.getBarCheckers(false)}" var="ch">
+                        <div class="checker checker-black">
+                            <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                        </div>
+                    </ui:repeat>
+                </div>
+
+                <div class="bar-middle">
+                    <div class="bar-label">BAR</div>
+                    <h:panelGroup rendered="#{playBean.game.matchLength gt 1 and playBean.game.cubeOwner eq null}" layout="block" styleClass="bar-cube bar-cube-centered">
+                        <span class="bar-cube-value">#{playBean.cubeDisplayValue}</span>
+                        <h:panelGroup rendered="#{playBean.game.crawfordGame}" styleClass="bar-cube-crawford">CR</h:panelGroup>
+                    </h:panelGroup>
+                </div>
+
+                <div class="bar-section">
+                    <span class="bar-count">W: #{playBean.displayWhiteBar}</span>
+                    <ui:repeat value="#{playBean.getBarCheckers(true)}" var="ch">
+                        <div class="checker checker-white">
+                            <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                        </div>
+                    </ui:repeat>
+                    <span class="bar-pip">#{playBean.whitePips} pip</span>
+                </div>
+
+                <div class="bar-cube-slot bar-cube-bottom">
+                    <h:panelGroup rendered="#{playBean.game.matchLength gt 1 and playBean.game.cubeOwner eq 'WHITE'}" layout="block" styleClass="bar-cube bar-cube-owned">
+                        <span class="bar-cube-value">#{playBean.cubeDisplayValue}</span>
+                        <h:panelGroup rendered="#{playBean.game.crawfordGame}" styleClass="bar-cube-crawford">CR</h:panelGroup>
+                    </h:panelGroup>
+                </div>
+            </h:commandLink>
+
+            <!-- Right Half -->
+            <div class="board-half">
+                <div class="point-row">
+                    <ui:repeat value="#{playBean.topRightPoints}" var="pt">
+                        <h:commandLink action="#{playBean.selectPoint(pt)}"
+                                       styleClass="#{playBean.getPointCssClass(pt, true)} #{playBean.effectiveDisabled ? 'disabled-link' : ''}"
+                                       title="#{playBean.getPointTitle(pt)}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="point-number">#{pt + 1}</span>
+                            <div class="checker-stack stack-top">
+                                <ui:repeat value="#{playBean.getPointCheckers(pt)}" var="ch">
+                                    <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                        <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+
+                <h:panelGroup rendered="#{playBean.showConfirm}" layout="block" styleClass="board-action-overlay">
+                    <h:commandLink action="#{playBean.confirmTurn}" styleClass="btn btn-primary board-confirm-btn roll-btn-pulse">
+                        <f:ajax render=":playForm:playRoot" />
+                        Confirm
+                    </h:commandLink>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{not playBean.showConfirm and not playBean.previewing and playBean.canRoll}" layout="block" styleClass="board-action-overlay">
+                    <h:commandLink action="#{playBean.rollDice}" styleClass="btn btn-primary board-roll-btn roll-btn-pulse">
+                        <f:ajax render=":playForm:playRoot" />
+                        roll
+                    </h:commandLink>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{not playBean.showConfirm and not playBean.canRoll and playBean.showUndoRight}" layout="block" styleClass="board-action-overlay">
+                    <h:commandLink action="#{playBean.undoMove}" styleClass="btn board-undo-btn">
+                        <f:ajax render=":playForm:playRoot" />
+                        Undo
+                    </h:commandLink>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{playBean.showDiceOnRight}" layout="block" styleClass="board-dice-overlay">
+                    <ui:repeat value="#{playBean.diceVisuals}" var="die">
+                        <div class="graphical-die #{playBean.game.diceOwner eq 'BLACK' ? 'die-black' : 'die-white'} #{die.used ? 'die-used' : ''}">
+                            <div class="pip-grid">
+                                <ui:repeat value="#{die.pipCells}" var="on">
+                                    <span class="pip #{on ? 'pip-visible' : ''}"></span>
+                                </ui:repeat>
+                            </div>
+                        </div>
+                    </ui:repeat>
+                </h:panelGroup>
+
+                <div class="point-row">
+                    <ui:repeat value="#{playBean.bottomRightPoints}" var="pt">
+                        <h:commandLink action="#{playBean.selectPoint(pt)}"
+                                       styleClass="#{playBean.getPointCssClass(pt, false)} #{playBean.effectiveDisabled ? 'disabled-link' : ''}"
+                                       title="#{playBean.getPointTitle(pt)}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="point-number">#{pt + 1}</span>
+                            <div class="checker-stack stack-bottom">
+                                <ui:repeat value="#{playBean.getPointCheckers(pt)}" var="ch">
+                                    <div class="checker #{ch.white ? 'checker-white' : 'checker-black'}">
+                                        <h:panelGroup rendered="#{ch.hasBadge}" styleClass="checker-badge">#{ch.badgeText}</h:panelGroup>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </div>
+
+            <!-- Mistake Prompt Overlay -->
+            <h:panelGroup rendered="#{playBean.showMistakePrompt}" layout="block" styleClass="board-mistake-overlay">
+                <div class="board-mistake-card #{playBean.analysis.blunder ? 'mistake-card-blunder' : 'mistake-card-mistake'}">
+                    <div class="board-mistake-header">
+                        <span class="analysis-badge #{playBean.analysis.blunder ? 'badge-blunder' : 'badge-mistake'}">
+                            #{not empty playBean.analysis.blunderLabel ? playBean.analysis.blunderLabel : 'Mistake'}
+                        </span>
+                        <span class="board-mistake-meta">
+                            Played <strong>#{playBean.analysis.playedMove.notation}</strong> · #{playBean.formatDiff(-playBean.analysis.equityLoss)} eq
+                        </span>
+                    </div>
+
+                    <h:panelGroup rendered="#{not empty playBean.mistakeReasons}" layout="block" styleClass="board-mistake-section">
+                        <div class="board-mistake-label">Why it was incorrect</div>
+                        <ul class="board-mistake-reasons">
+                            <ui:repeat value="#{playBean.mistakeReasons}" var="reason">
+                                <li>#{reason}</li>
+                            </ui:repeat>
+                        </ul>
+                    </h:panelGroup>
+
+                    <div class="board-mistake-section">
+                        <div class="board-mistake-label">Hint</div>
+                        <p class="board-mistake-hint">#{playBean.mistakeHint}</p>
+                        <h:panelGroup rendered="#{playBean.showCorrectMove}" layout="block" styleClass="board-mistake-best">
+                            Best move: <strong>#{playBean.analysis.bestMove.notation}</strong>
+                        </h:panelGroup>
+                    </div>
+
+                    <div class="board-mistake-actions">
+                        <h:commandLink rendered="#{playBean.game.canRedoTurn}" action="#{playBean.redoLastTurn}" styleClass="btn btn-primary">
+                            <f:ajax render=":playForm:playRoot" />
+                            Redo Move
+                        </h:commandLink>
+                        <h:commandLink action="#{playBean.keepMove}" styleClass="btn">
+                            <f:ajax render=":playForm:playRoot" />
+                            Keep Move
+                        </h:commandLink>
+                        <h:commandLink action="#{playBean.toggleShowCorrectMove}" styleClass="btn board-mistake-reveal-btn">
+                            <f:ajax render=":playForm:playRoot" />
+                            #{playBean.showCorrectMove ? 'Hide Best' : 'Show Best'}
+                        </h:commandLink>
+                    </div>
+                </div>
+            </h:panelGroup>
+
+            <!-- CPU Outcome Overlay -->
+            <h:panelGroup rendered="#{playBean.showCpuOutcomeNotice}" layout="block" styleClass="board-mistake-overlay">
+                <div class="board-outcome-card">
+                    <div class="board-mistake-header">
+                        <span class="analysis-badge badge-best">#{playBean.cpuOutcomeMatchWon ? 'Match Won!' : 'Game Won'}</span>
+                        <span class="board-mistake-meta">Game #{playBean.game.gameNumber}</span>
+                    </div>
+                    <h3 class="board-outcome-title">#{playBean.cpuOutcomeTitle}</h3>
+                    <p class="board-outcome-message">#{playBean.game.lastMessage}</p>
+                    <div class="board-outcome-score">
+                        <span class="board-outcome-score-meta">
+                            #{playBean.game.matchLength eq 1 ? '1-Point Game' : 'Match to '.concat(playBean.game.matchLength)}
+                        </span>
+                        <div class="board-outcome-score-row">
+                            <span class="board-outcome-score-item"><span class="dot dot-white"></span> White (You): <strong>#{playBean.game.whiteScore}</strong></span>
+                            <span class="board-outcome-score-item"><span class="dot dot-black"></span> Black (CPU): <strong>#{playBean.game.blackScore}</strong></span>
+                        </div>
+                    </div>
+                    <div class="board-outcome-actions">
+                        <h:commandLink rendered="#{playBean.cpuOutcomeMatchWon}" action="#{playBean.openNewMatchModal}" styleClass="btn btn-primary">
+                            <f:ajax render=":playForm:playRoot" />
+                            New Match
+                        </h:commandLink>
+                        <h:commandLink rendered="#{not playBean.cpuOutcomeMatchWon}" action="#{playBean.startNextGame}" styleClass="btn btn-primary">
+                            <f:ajax render=":playForm:playRoot" />
+                            Next Game
+                        </h:commandLink>
+                    </div>
+                </div>
+            </h:panelGroup>
+        </div>
+
+        <!-- Bear-off tray -->
+        <h:commandLink action="#{playBean.selectPoint(24)}"
+                       styleClass="bear-off-tray #{playBean.canBearOff ? 'bear-off-target' : ''} #{(playBean.effectiveDisabled or not playBean.canBearOff) ? 'disabled-link' : ''}">
+            <f:ajax render=":playForm:playRoot" />
+            <div class="rack-section">
+                <div class="rack-header" title="Black borne off">
+                    <span class="dot dot-black"></span> #{playBean.displayBlackBorneOff}/15
+                </div>
+                <div class="rack-slot">
+                    <h:panelGroup rendered="#{playBean.displayBlackBorneOff eq 0}" layout="block" styleClass="rack-empty">0</h:panelGroup>
+                    <h:panelGroup rendered="#{playBean.displayBlackBorneOff gt 0 and playBean.displayBlackBorneOff le 8}" layout="block" styleClass="rack-stack">
+                        <ui:repeat value="#{playBean.getRackRange(playBean.displayBlackBorneOff)}" var="idx">
+                            <div class="rack-checker rack-checker-black"></div>
+                        </ui:repeat>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{playBean.displayBlackBorneOff gt 8}" layout="block" styleClass="rack-pile">
+                        <ui:repeat value="#{playBean.pileLayers}" var="dy">
+                            <div class="rack-pile-layer rack-checker-black" style="transform:translateY(#{dy}px);"></div>
+                        </ui:repeat>
+                        <span class="rack-pile-count pile-count-black">#{playBean.displayBlackBorneOff}</span>
+                    </h:panelGroup>
+                </div>
+            </div>
+
+            <div class="rack-divider">
+                <span class="tray-title">Bear Off</span>
+                <h:panelGroup rendered="#{playBean.canBearOff}" styleClass="tray-hint">Click to bear off</h:panelGroup>
+            </div>
+
+            <div class="rack-section">
+                <div class="rack-slot">
+                    <h:panelGroup rendered="#{playBean.displayWhiteBorneOff eq 0}" layout="block" styleClass="rack-empty">0</h:panelGroup>
+                    <h:panelGroup rendered="#{playBean.displayWhiteBorneOff gt 0 and playBean.displayWhiteBorneOff le 8}" layout="block" styleClass="rack-stack">
+                        <ui:repeat value="#{playBean.getRackRange(playBean.displayWhiteBorneOff)}" var="idx">
+                            <div class="rack-checker rack-checker-white"></div>
+                        </ui:repeat>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{playBean.displayWhiteBorneOff gt 8}" layout="block" styleClass="rack-pile">
+                        <ui:repeat value="#{playBean.pileLayers}" var="dy">
+                            <div class="rack-pile-layer rack-checker-white" style="transform:translateY(#{dy}px);"></div>
+                        </ui:repeat>
+                        <span class="rack-pile-count pile-count-white">#{playBean.displayWhiteBorneOff}</span>
+                    </h:panelGroup>
+                </div>
+                <div class="rack-header" title="White borne off">
+                    <span class="dot dot-white"></span> #{playBean.displayWhiteBorneOff}/15
+                </div>
+            </div>
+        </h:commandLink>
+    </div>
+</ui:composition>

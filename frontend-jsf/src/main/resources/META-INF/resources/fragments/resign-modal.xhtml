@@ -1,0 +1,39 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <h:panelGroup rendered="#{playBean.resignModalOpen and playBean.game ne null}" layout="block" styleClass="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true">
+            <div class="modal-header">
+                <h2>Resign Game</h2>
+                <p class="modal-subtitle">
+                    #{playBean.resigningPlayerLabel} resigning to #{playBean.resignOpponentLabel}.
+                    Score: W #{playBean.game.whiteScore} – B #{playBean.game.blackScore}, Match to #{playBean.game.matchLength}, Cube #{playBean.game.cubeValue}×.
+                </p>
+            </div>
+
+            <h:panelGroup rendered="#{not empty playBean.resignRejection}" layout="block" styleClass="resign-rejection-notice">
+                <strong>#{playBean.resignRejection}</strong>
+                <span>Offer more points or cancel to continue playing.</span>
+            </h:panelGroup>
+
+            <div class="resign-options-list">
+                <ui:repeat value="#{playBean.game.resignOptions}" var="opt">
+                    <h:commandLink action="#{playBean.confirmResign(opt.points)}"
+                                   styleClass="btn resign-option-btn #{opt.endsMatch ? 'btn-danger' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        <span class="resign-option-label">#{opt.label}</span>
+                        <span class="resign-option-points">#{opt.points} #{opt.points eq 1 ? 'pt' : 'pts'}</span>
+                    </h:commandLink>
+                </ui:repeat>
+            </div>
+
+            <div class="modal-actions">
+                <h:commandLink action="#{playBean.closeResignModal}" styleClass="btn">
+                    <f:passThroughAttribute name="data-escape-close" value="true" />
+                    <f:ajax render=":playForm:playRoot" />Cancel
+                </h:commandLink>
+            </div>
+        </div>
+    </h:panelGroup>
+</ui:composition>

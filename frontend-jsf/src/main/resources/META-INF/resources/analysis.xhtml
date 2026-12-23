@@ -1,0 +1,37 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets"
+                template="/templates/layout.xhtml">
+    <f:metadata>
+        <f:viewAction action="#{matchHistoryBean.ensureAuthenticated}" />
+    </f:metadata>
+
+    <ui:define name="title">Match Analysis — Backgammon (JSF)</ui:define>
+    <ui:define name="body">
+        <h:form id="analysisForm">
+            <h:panelGroup id="analysisRoot" layout="block" styleClass="app app-with-analysis">
+                <header class="app-header">
+                    <div class="header-brand-group">
+                        <h1>Backgammon</h1>
+                        <nav class="segmented-control header-nav-toggle" aria-label="Primary navigation">
+                            <h:link outcome="/play" styleClass="segmented-btn">Play</h:link>
+                            <h:link outcome="/analysis" styleClass="segmented-btn segmented-btn-active">Analysis</h:link>
+                        </nav>
+                    </div>
+                    <div class="header-actions">
+                        <span class="user-badge">#{authBean.currentUser.username}</span>
+                        <h:commandLink action="#{authBean.signOut}" styleClass="btn sign-out-btn">Sign Out</h:commandLink>
+                    </div>
+                </header>
+
+                <h:panelGroup rendered="#{matchHistoryBean.activeAnalysis eq null}" layout="block">
+                    <ui:include src="/fragments/match-history.xhtml" />
+                </h:panelGroup>
+                <h:panelGroup rendered="#{matchHistoryBean.activeAnalysis ne null}" layout="block">
+                    <ui:include src="/fragments/match-analysis.xhtml" />
+                </h:panelGroup>
+            </h:panelGroup>
+        </h:form>
+    </ui:define>
+</ui:composition>

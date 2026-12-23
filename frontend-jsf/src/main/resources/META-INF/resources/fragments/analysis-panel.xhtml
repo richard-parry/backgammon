@@ -1,0 +1,285 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <section class="analysis-panel" aria-label="GNU Backgammon move analysis">
+        <div class="analysis-header">
+            <div class="analysis-title-group">
+                <div class="analysis-title-row">
+                    <h2 class="analysis-title">GNU Backgammon</h2>
+                    <div class="segmented-control analysis-mode-toggle">
+                        <h:commandLink action="#{playBean.changeCoachingMode('ANALYSIS')}"
+                                       styleClass="segmented-btn #{authBean.coachingMode eq 'ANALYSIS' ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            Analysis
+                        </h:commandLink>
+                        <h:commandLink action="#{playBean.changeCoachingMode('TRAINING')}"
+                                       styleClass="segmented-btn #{authBean.coachingMode eq 'TRAINING' ? 'segmented-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            Training
+                        </h:commandLink>
+                    </div>
+                </div>
+                <h:panelGroup rendered="#{playBean.analysis ne null and authBean.coachingMode ne 'TRAINING'}" layout="block" styleClass="analysis-meta">
+                    <span class="meta-pill">Turn #{playBean.analysis.turnNumber} · #{playBean.analysis.player}</span>
+                    <span class="meta-pill">Roll #{playBean.joinDice(playBean.analysis.dice)}</span>
+                    <span class="meta-pill meta-pill-type">#{playBean.getPositionTypeLabel(playBean.analysis.positionType)}</span>
+                    <span class="meta-pill">#{playBean.analysis.plies}-ply · #{playBean.analysis.durationMs}ms</span>
+                </h:panelGroup>
+            </div>
+
+            <div class="analysis-stats-bar">
+                <div class="stat-chip"><span class="stat-label">Analyzed</span><span class="stat-value">#{playBean.turnsAnalyzed}</span></div>
+                <div class="stat-chip"><span class="stat-label">Blunders</span><span class="stat-value #{playBean.blunderCount gt 0 ? 'stat-danger' : ''}">#{playBean.blunderCount}</span></div>
+                <div class="stat-chip"><span class="stat-label">Avg Loss</span><span class="stat-value">#{playBean.formatDiff(-playBean.avgSessionLoss)}</span></div>
+                <h:panelGroup rendered="#{playBean.analysis ne null and authBean.coachingMode ne 'TRAINING'}" styleClass="#{playBean.analysisBadgeClass}">
+                    #{playBean.analysisBadgeText}
+                </h:panelGroup>
+                <a class="btn export-mat-btn" href="#{request.contextPath}/downloads/game/#{playBean.game.id}/mat">Export .mat</a>
+                <h:commandLink action="#{playBean.openStudyReport}" styleClass="btn export-mat-btn">
+                    <f:ajax render=":playForm:playRoot" />
+                    Study Report
+                </h:commandLink>
+            </div>
+        </div>
+
+        <!-- Training Mode Hints -->
+        <h:panelGroup rendered="#{authBean.coachingMode eq 'TRAINING'}" layout="block" styleClass="training-suggestion-card">
+            <h:panelGroup rendered="#{playBean.doubleSuggestion ne null or not empty playBean.doubleSuggestionError}" layout="block">
+                <div class="training-header">
+                    <span class="training-badge badge-training">Double Decision · Hints</span>
+                    <h:panelGroup rendered="#{playBean.doubleSuggestion ne null}" layout="block" styleClass="training-header-right">
+                        <span class="meta-pill">Cube #{playBean.doubleSuggestion.currentCubeValue} → #{playBean.doubleSuggestion.proposedCubeValue}</span>
+                        <h:commandLink action="#{playBean.toggleShowSuggestedDouble}" styleClass="toggle-switch #{playBean.showSuggestedDouble ? 'toggle-on' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="toggle-thumb"></span>
+                        </h:commandLink>
+                    </h:panelGroup>
+                </div>
+                <h:panelGroup rendered="#{not empty playBean.doubleSuggestionError}" layout="block" styleClass="analysis-error">
+                    <span>#{playBean.doubleSuggestionError}</span>
+                    <h:commandLink action="#{playBean.retrySuggestDouble}" styleClass="btn error-action-btn"><f:ajax render=":playForm:playRoot" />Retry</h:commandLink>
+                </h:panelGroup>
+                <h:panelGroup rendered="#{playBean.doubleSuggestion ne null}" layout="block" styleClass="training-body">
+                    <div class="training-section-label">What to look for</div>
+                    <ul class="training-reasons training-hints-list">
+                        <ui:repeat value="#{playBean.doubleSuggestion.hints}" var="hint"><li>#{hint}</li></ui:repeat>
+                    </ul>
+                    <h:panelGroup rendered="#{playBean.showSuggestedDouble}" layout="block" styleClass="training-revealed-block">
+                        <div class="training-move-row">
+                            <div class="training-double-verdict #{playBean.doubleSuggestion.recommendedTake ? 'verdict-take' : 'verdict-pass'}">
+                                #{playBean.doubleSuggestion.recommendedTake ? 'Take' : 'Pass (Drop)'}
+                            </div>
+                        </div>
+                        <div class="move-card-metrics">
+                            <span>Take Eq: <strong>#{playBean.formatEq(playBean.doubleSuggestion.takeEquity)}</strong></span>
+                            <span>Pass Eq: <strong>#{playBean.formatEq(playBean.doubleSuggestion.passEquity)}</strong></span>
+                            <span>Win: <strong>#{playBean.formatPct(playBean.doubleSuggestion.winProb)}</strong></span>
+                        </div>
+                    </h:panelGroup>
+                </h:panelGroup>
+            </h:panelGroup>
+
+            <h:panelGroup rendered="#{playBean.doubleSuggestion eq null and empty playBean.doubleSuggestionError}" layout="block">
+                <div class="training-header">
+                    <span class="training-badge #{playBean.suggestion ne null and playBean.suggestion.forcedMove ? 'badge-neutral' : 'badge-training'}">
+                        #{playBean.suggestion ne null ? (playBean.suggestion.forcedMove ? 'Current Move · Forced' : 'Current Move · Hints') : 'Current Move'}
+                    </span>
+                    <h:panelGroup rendered="#{playBean.suggestion ne null}" layout="block" styleClass="training-header-right">
+                        <span class="meta-pill">Dice #{playBean.joinDice(playBean.suggestion.remainingDice)}</span>
+                        <span class="solution-toggle-label">Show Suggested Move</span>
+                        <h:commandLink action="#{playBean.toggleShowSuggestedMove}" styleClass="toggle-switch #{playBean.showSuggestedMove ? 'toggle-on' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            <span class="toggle-thumb"></span>
+                        </h:commandLink>
+                    </h:panelGroup>
+                </div>
+                <h:panelGroup rendered="#{not empty playBean.suggestionError}" layout="block" styleClass="analysis-error">
+                    <span>Hints unavailable: #{playBean.suggestionError}</span>
+                    <h:commandLink action="#{playBean.retrySuggestMove}" styleClass="btn error-action-btn"><f:ajax render=":playForm:playRoot" />Retry</h:commandLink>
+                </h:panelGroup>
+                <h:panelGroup rendered="#{playBean.suggestion ne null}" layout="block" styleClass="training-body">
+                    <div class="training-section-label">What to think about</div>
+                    <ul class="training-reasons training-hints-list">
+                        <ui:repeat value="#{playBean.suggestion.hints}" var="hint"><li>#{hint}</li></ui:repeat>
+                    </ul>
+                    <h:panelGroup rendered="#{playBean.showSuggestedMove}" layout="block" styleClass="training-revealed-block">
+                        <div class="training-move-row">
+                            <div class="training-move-notation">#{playBean.suggestion.bestMove.notation}</div>
+                            <h:commandLink action="#{playBean.changePreviewMode(playBean.previewMode eq 'suggested' ? 'live' : 'suggested')}"
+                                           styleClass="preview-btn #{playBean.previewMode eq 'suggested' ? 'preview-btn-active' : ''}">
+                                <f:ajax render=":playForm:playRoot" />
+                                #{playBean.previewMode eq 'suggested' ? 'Back to Live' : 'Preview Move'}
+                            </h:commandLink>
+                        </div>
+                        <div class="move-card-metrics">
+                            <span>Eq: <strong>#{playBean.formatEq(playBean.suggestion.bestMove.equity)}</strong></span>
+                            <span>Win: <strong>#{playBean.formatPct(playBean.suggestion.bestMove.winProb)}</strong></span>
+                            <span>G: <strong>#{playBean.formatPct(playBean.suggestion.bestMove.gammonProb)}</strong></span>
+                        </div>
+                    </h:panelGroup>
+                </h:panelGroup>
+                <h:panelGroup rendered="#{playBean.suggestion eq null and empty playBean.suggestionError}" layout="block" styleClass="training-idle">
+                    #{playBean.cpuTurn ? 'Waiting for CPU turn...' : (playBean.game.status eq 'WAITING_FOR_CONFIRM' ? 'Confirm or undo your move to see post-turn analysis.' : 'Roll the dice to see what to think about before you move.')}
+                </h:panelGroup>
+            </h:panelGroup>
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{not empty playBean.analysisError}" layout="block" styleClass="analysis-error">
+            <span>Analysis unavailable: #{playBean.analysisError}</span>
+            <h:commandLink action="#{playBean.retryAnalyze}" styleClass="btn error-action-btn"><f:ajax render=":playForm:playRoot" />Retry</h:commandLink>
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{playBean.analysis eq null and empty playBean.analysisError and authBean.coachingMode ne 'TRAINING'}" layout="block" styleClass="analysis-empty">
+            Confirm your first turn to see real-time GNU Backgammon equity evaluation, blunder detection, and coaching explanations.
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{playBean.analysis ne null}" layout="block"
+                      styleClass="#{authBean.coachingMode eq 'TRAINING' ? 'analysis-body previous-move-section' : 'analysis-body'}">
+            <div class="move-compare-grid">
+                <div class="move-card #{playBean.analysis.blunder ? 'move-card-blunder' : (playBean.analysis.mistake ? 'move-card-mistake' : (playBean.analysis.bestMove ? 'move-card-best' : ''))}">
+                    <div class="move-card-label">#{authBean.coachingMode eq 'TRAINING' ? 'Previous Move' : 'Your Move'}</div>
+                    <div class="move-card-notation">#{playBean.analysis.playedMove.notation}</div>
+                    <div class="move-card-metrics">
+                        <span>Eq: <strong>#{playBean.formatEq(playBean.analysis.playedMove.equity)}</strong></span>
+                        <span>Win: <strong>#{playBean.formatPct(playBean.analysis.playedMove.winProb)}</strong></span>
+                        <span>G: <strong>#{playBean.formatPct(playBean.analysis.playedMove.gammonProb)}</strong></span>
+                    </div>
+                </div>
+                <div class="move-card move-card-loss">
+                    <div class="move-card-label">Equity Loss</div>
+                    <div class="move-card-loss-val #{playBean.analysis.blunder ? 'loss-bad' : (playBean.analysis.equityLoss lt 0.02 ? 'loss-good' : 'loss-mid')}">
+                        #{playBean.formatDiff(-playBean.analysis.equityLoss)}
+                    </div>
+                    <div class="move-card-metrics"><span>Threshold: #{playBean.analysis.blunderThreshold}</span></div>
+                </div>
+                <h:panelGroup rendered="#{playBean.solutionVisible}" layout="block" styleClass="move-card move-card-best">
+                    <div class="move-card-label">GNUbg Best Move</div>
+                    <div class="move-card-notation">#{playBean.analysis.bestMove.notation}</div>
+                    <div class="move-card-metrics">
+                        <span>Eq: <strong>#{playBean.formatEq(playBean.analysis.bestMove.equity)}</strong></span>
+                        <span>Win: <strong>#{playBean.formatPct(playBean.analysis.bestMove.winProb)}</strong></span>
+                        <span>G: <strong>#{playBean.formatPct(playBean.analysis.bestMove.gammonProb)}</strong></span>
+                    </div>
+                </h:panelGroup>
+                <h:panelGroup rendered="#{not playBean.solutionVisible}" layout="block" styleClass="move-card move-card-hidden">
+                    <div class="move-card-label">GNUbg Best Move</div>
+                    <div class="move-card-notation move-hidden-label">Hidden</div>
+                    <div class="move-card-metrics"><span>Toggle "Show Correct Move" to reveal</span></div>
+                </h:panelGroup>
+            </div>
+
+            <div class="analysis-toolbar">
+                <div class="preview-bar">
+                    <span class="preview-bar-label">Board Preview:</span>
+                    <h:commandLink action="#{playBean.changePreviewMode('live')}" styleClass="preview-btn #{playBean.previewMode eq 'live' ? 'preview-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Live Board
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.changePreviewMode('original')}" styleClass="preview-btn #{playBean.previewMode eq 'original' ? 'preview-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />Before Move
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.changePreviewMode('played')}" styleClass="preview-btn #{playBean.previewMode eq 'played' ? 'preview-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />After Played
+                    </h:commandLink>
+                    <h:commandLink rendered="#{playBean.solutionVisible}" action="#{playBean.changePreviewMode('best')}" styleClass="preview-btn #{playBean.previewMode eq 'best' ? 'preview-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />After Best
+                    </h:commandLink>
+                </div>
+
+                <h:panelGroup rendered="#{playBean.canToggleSolution}" layout="block" styleClass="solution-toggle-row">
+                    <span class="solution-toggle-label">Show Correct Move</span>
+                    <h:commandLink action="#{playBean.toggleShowCorrectMove}" styleClass="toggle-switch #{playBean.showCorrectMove ? 'toggle-on' : ''}">
+                        <f:ajax render=":playForm:playRoot" />
+                        <span class="toggle-thumb"></span>
+                    </h:commandLink>
+                </h:panelGroup>
+            </div>
+
+            <div class="analysis-tabs">
+                <h:commandLink action="#{playBean.setAnalysisTab('simple')}" styleClass="analysis-tab #{playBean.analysisTab eq 'simple' ? 'analysis-tab-active' : ''}">
+                    <f:ajax render=":playForm:playRoot" />Simple Coach
+                </h:commandLink>
+                <h:commandLink action="#{playBean.setAnalysisTab('detailed')}" styleClass="analysis-tab #{playBean.analysisTab eq 'detailed' ? 'analysis-tab-active' : ''}">
+                    <f:ajax render=":playForm:playRoot" />Detailed &amp; Features
+                </h:commandLink>
+                <h:commandLink action="#{playBean.setAnalysisTab('raw')}" styleClass="analysis-tab #{playBean.analysisTab eq 'raw' ? 'analysis-tab-active' : ''}">
+                    <f:ajax render=":playForm:playRoot" />Top Moves (GNUbg)
+                </h:commandLink>
+            </div>
+
+            <h:panelGroup rendered="#{playBean.analysisTab eq 'simple' and playBean.analysis.explanation ne null}" layout="block" styleClass="tab-content-simple">
+                <div class="coach-summary">
+                    <p>#{playBean.analysis.explanation.summary}</p>
+                    <div class="coach-meta">
+                        <span class="meta-pill">Coach: #{playBean.analysis.explanation.provider}</span>
+                        <span class="meta-pill">Confidence: #{playBean.analysis.explanation.confidence}</span>
+                    </div>
+                </div>
+                <h:panelGroup rendered="#{playBean.analysis.explanation.simple ne null}" layout="block" styleClass="simple-trio">
+                    <div class="simple-card"><div class="simple-card-title">Race</div><p>#{playBean.analysis.explanation.simple.race}</p></div>
+                    <div class="simple-card"><div class="simple-card-title">Board</div><p>#{playBean.analysis.explanation.simple.board}</p></div>
+                    <div class="simple-card"><div class="simple-card-title">Threat</div><p>#{playBean.analysis.explanation.simple.threat}</p></div>
+                </h:panelGroup>
+                <h:panelGroup rendered="#{not empty playBean.analysis.explanation.coachTip}" layout="block" styleClass="coach-tip">
+                    <strong>Coach Tip:</strong> #{playBean.analysis.explanation.coachTip}
+                </h:panelGroup>
+            </h:panelGroup>
+
+            <h:panelGroup rendered="#{playBean.analysisTab eq 'detailed'}" layout="block" styleClass="tab-content-detailed">
+                <h:panelGroup rendered="#{playBean.analysis.explanation ne null and not empty playBean.analysis.explanation.reasons}" layout="block" styleClass="reasons-block">
+                    <h3>Key Strategic Reasons</h3>
+                    <ul>
+                        <ui:repeat value="#{playBean.analysis.explanation.reasons}" var="r"><li>#{r}</li></ui:repeat>
+                    </ul>
+                </h:panelGroup>
+                <div class="features-table-wrap">
+                    <h3>Feature Comparison (Played vs Best)</h3>
+                    <table class="features-table">
+                        <thead><tr><th>Feature</th><th>Played</th><th>Best</th><th>Delta</th></tr></thead>
+                        <tbody>
+                            <ui:repeat value="#{playBean.displayedFeatureDeltas}" var="d">
+                                <tr class="#{d.notable ? 'feature-row-notable' : ''}">
+                                    <td>#{d.label}</td>
+                                    <td>#{d.playedValue}</td>
+                                    <td>#{d.bestValue}</td>
+                                    <td class="#{d.delta eq 0 ? 'delta-zero' : 'delta-nonzero'}">#{d.delta gt 0 ? '+' : ''}#{d.delta}</td>
+                                </tr>
+                            </ui:repeat>
+                        </tbody>
+                    </table>
+                </div>
+            </h:panelGroup>
+
+            <h:panelGroup rendered="#{playBean.analysisTab eq 'raw'}" layout="block" styleClass="tab-content-raw">
+                <h:panelGroup rendered="#{playBean.solutionVisible}" layout="block">
+                    <table class="candidates-table">
+                        <thead><tr><th>#</th><th>Move</th><th>Equity</th><th>Diff</th><th>Win %</th><th>Win G %</th><th>Lose G %</th></tr></thead>
+                        <tbody>
+                            <ui:repeat value="#{playBean.analysis.topMoves}" var="cand">
+                                <tr class="#{cand.played ? 'cand-row-played' : ''} #{cand.rank eq 1 ? 'cand-row-best' : ''}">
+                                    <td>#{cand.rank}</td>
+                                    <td class="cand-notation">
+                                        #{cand.notation}
+                                        <h:panelGroup rendered="#{cand.played}" styleClass="cand-tag tag-played">Played</h:panelGroup>
+                                        <h:panelGroup rendered="#{cand.rank eq 1}" styleClass="cand-tag tag-best">Best</h:panelGroup>
+                                    </td>
+                                    <td>#{playBean.formatEq(cand.equity)}</td>
+                                    <td>#{playBean.formatDiff(cand.equityDiff)}</td>
+                                    <td>#{playBean.formatPct(cand.winProb)}</td>
+                                    <td>#{playBean.formatPct(cand.gammonProb)}</td>
+                                    <td>#{playBean.formatPct(cand.loseGammonProb)}</td>
+                                </tr>
+                            </ui:repeat>
+                        </tbody>
+                    </table>
+                </h:panelGroup>
+                <h:panelGroup rendered="#{not playBean.solutionVisible}" layout="block" styleClass="solution-locked-box">
+                    <p>The correct move and top candidate rankings are hidden so you can find a better play yourself.</p>
+                    <h:commandLink action="#{playBean.toggleShowCorrectMove}" styleClass="btn">
+                        <f:ajax render=":playForm:playRoot" />Show Correct Move
+                    </h:commandLink>
+                </h:panelGroup>
+            </h:panelGroup>
+        </h:panelGroup>
+    </section>
+</ui:composition>

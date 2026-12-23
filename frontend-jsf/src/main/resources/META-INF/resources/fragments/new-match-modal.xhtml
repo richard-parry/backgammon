@@ -1,0 +1,62 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <h:panelGroup rendered="#{playBean.newMatchModalOpen}" layout="block" styleClass="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true">
+            <div class="modal-header">
+                <h2>Start New Match</h2>
+                <p class="modal-subtitle">Choose players, match level, and match length. Match length is locked once play starts.</p>
+            </div>
+
+            <div class="option-block">
+                <span class="option-title">Players</span>
+                <div class="segmented-control">
+                    <h:commandLink action="#{playBean.setModalGameMode('ONE_PLAYER')}"
+                                   styleClass="segmented-btn #{playBean.modalGameMode eq 'ONE_PLAYER' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />1 Player
+                    </h:commandLink>
+                    <h:commandLink action="#{playBean.setModalGameMode('TWO_PLAYER')}"
+                                   styleClass="segmented-btn #{playBean.modalGameMode eq 'TWO_PLAYER' ? 'segmented-btn-active' : ''}">
+                        <f:ajax render=":playForm:playRoot" />2 Players
+                    </h:commandLink>
+                </div>
+            </div>
+
+            <div class="option-block">
+                <span class="option-title">Match Length</span>
+                <div class="match-length-grid">
+                    <ui:repeat value="#{authBean.matchLengthOptions}" var="len">
+                        <h:commandLink action="#{playBean.setModalMatchLength(len)}"
+                                       styleClass="level-btn #{playBean.modalMatchLength eq len ? 'level-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />
+                            #{len eq 1 ? '1 pt' : len}#{len eq 1 ? '' : ' pts'}
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </div>
+
+            <div class="option-block #{playBean.modalGameMode eq 'TWO_PLAYER' ? 'option-muted' : ''}">
+                <span class="option-title">Match Level (CPU Difficulty)</span>
+                <div class="cpu-level-grid">
+                    <ui:repeat value="#{authBean.cpuLevelOptions}" var="opt">
+                        <h:commandLink action="#{playBean.setModalCpuLevel(opt.value)}"
+                                       styleClass="level-btn #{playBean.modalCpuLevel eq opt.value ? 'level-btn-active' : ''}">
+                            <f:ajax render=":playForm:playRoot" />#{opt.label}
+                        </h:commandLink>
+                    </ui:repeat>
+                </div>
+            </div>
+
+            <div class="modal-actions">
+                <h:commandLink action="#{playBean.closeNewMatchModal}" styleClass="btn">
+                    <f:passThroughAttribute name="data-escape-close" value="true" />
+                    <f:ajax render=":playForm:playRoot" />Cancel
+                </h:commandLink>
+                <h:commandLink action="#{playBean.startNewMatchFromModal}" styleClass="btn btn-primary">
+                    <f:ajax render=":playForm:playRoot" />Start Match
+                </h:commandLink>
+            </div>
+        </div>
+    </h:panelGroup>
+</ui:composition>

@@ -27,8 +27,11 @@ replay_pid*
 target/
 
 # Frontend build & dependencies
-frontend/node_modules/
-frontend/dist/
+frontend-react/node_modules/
+frontend-react/dist/
+frontend-angular/node_modules/
+frontend-angular/dist/
+frontend-angular/.angular/
 
 # Match game logs
 games/

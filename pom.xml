@@ -15,5 +15,6 @@
         <module>auth-service</module>
         <module>backend</module>
         <module>mat-importer</module>
+        <module>frontend-jsf</module>
     </modules>
 </project>

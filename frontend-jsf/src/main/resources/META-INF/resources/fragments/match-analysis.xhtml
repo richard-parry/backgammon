@@ -1,0 +1,269 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+    <div class="match-analysis-view">
+        <div class="ma-topbar">
+            <div class="ma-topbar-left">
+                <h:commandLink action="#{matchHistoryBean.closeAnalysis}" styleClass="btn ma-back-btn">
+                    <f:ajax render=":analysisForm:analysisRoot" />← Match History
+                </h:commandLink>
+                <span class="ma-match-badge">
+                    #{matchHistoryBean.activeAnalysis.matchLength} pt match · #{matchHistoryBean.activeAnalysis.whiteStats.name} #{matchHistoryBean.activeAnalysis.whiteScore}–#{matchHistoryBean.activeAnalysis.blackScore} #{matchHistoryBean.activeAnalysis.blackStats.name}
+                </span>
+            </div>
+            <div class="ma-topbar-right">
+                <h:commandLink action="#{matchHistoryBean.toggleFlipped}" styleClass="btn ma-icon-btn">
+                    <f:ajax render=":analysisForm:analysisRoot" />⇅ Flip
+                </h:commandLink>
+                <h:commandLink action="#{matchHistoryBean.closeAnalysis}" styleClass="ma-close-btn">
+                    <f:ajax render=":analysisForm:analysisRoot" />×
+                </h:commandLink>
+            </div>
+        </div>
+
+        <div class="ma-layout">
+            <aside class="ma-sidebar">
+                <div class="ma-card ma-moves-card">
+                    <div class="ma-filter-row">
+                        <h:selectOneMenu value="#{matchHistoryBean.viewFilter}" styleClass="ma-dropdown">
+                            <f:selectItem itemValue="quick" itemLabel="Quick Analysis (#{matchHistoryBean.userQuickMoves.size()})" />
+                            <f:selectItems value="#{matchHistoryBean.activeAnalysis.games}" var="g"
+                                           itemValue="game-#{g.gameNumber}" itemLabel="Game #{g.gameNumber} (#{g.startWhiteScore}-#{g.startBlackScore})" />
+                            <f:selectItem itemValue="opp-quick" itemLabel="Opp. Quick Analysis (#{matchHistoryBean.oppQuickMoves.size()})" />
+                            <f:ajax listener="#{matchHistoryBean.onFilterChange}" render=":analysisForm:analysisRoot" />
+                        </h:selectOneMenu>
+                        <h:commandLink action="#{matchHistoryBean.toggleInfo}" styleClass="ma-square-btn" title="Match stats">
+                            <f:ajax render=":analysisForm:analysisRoot" />i
+                        </h:commandLink>
+                        <h:commandLink action="#{matchHistoryBean.toggleStar(matchHistoryBean.activeAnalysis.matchId)}"
+                                       styleClass="ma-square-btn ma-star-btn #{matchHistoryBean.activeAnalysis.starred ? 'starred' : ''}">
+                            <f:ajax render=":analysisForm:analysisRoot" />#{matchHistoryBean.activeAnalysis.starred ? '★' : '☆'}
+                        </h:commandLink>
+                    </div>
+
+                    <div class="ma-players-bar">
+                        <div class="ma-player-chip">
+                            <span class="dot #{matchHistoryBean.activeAnalysis.userPerspective eq 'WHITE' ? 'dot-white' : 'dot-black'}"></span>
+                            <span class="ma-player-name">#{matchHistoryBean.userStats.name}</span>
+                            <span class="ma-player-pr"><h:outputText value="#{matchHistoryBean.userStats.pr}"><f:convertNumber pattern="0.0" /></h:outputText></span>
+                        </div>
+                        <div class="ma-player-chip">
+                            <span class="dot #{matchHistoryBean.activeAnalysis.userPerspective eq 'WHITE' ? 'dot-black' : 'dot-white'}"></span>
+                            <span class="ma-player-name">#{matchHistoryBean.oppStats.name}</span>
+                            <span class="ma-player-pr"><h:outputText value="#{matchHistoryBean.oppStats.pr}"><f:convertNumber pattern="0.0" /></h:outputText></span>
+                        </div>
+                    </div>
+
+                    <div class="ma-move-list">
+                        <h:panelGroup rendered="#{empty matchHistoryBean.filteredMoves}" layout="block" styleClass="ma-empty-moves">
+                            No moves in this filter. Switch to a game to browse all moves.
+                        </h:panelGroup>
+                        <ui:repeat value="#{matchHistoryBean.filteredMoves}" var="move">
+                            <h:commandLink action="#{matchHistoryBean.selectMove(move.id)}"
+                                           styleClass="ma-move-row #{move.id eq matchHistoryBean.selectedMoveId ? 'active' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />
+                                <span class="ma-move-left">
+                                    <h:panelGroup rendered="#{move.checkerMove and move.dice.size() ge 2}" styleClass="ma-mini-dice">
+                                        <span class="ma-mini-die #{move.player eq 'WHITE' ? 'ma-mini-die-white' : 'ma-mini-die-black'}">
+                                            <ui:repeat value="#{matchHistoryBean.miniDie(move.dice.get(0)).pipCells}" var="on">
+                                                <span class="ma-mini-pip #{on ? 'on' : ''}"></span>
+                                            </ui:repeat>
+                                        </span>
+                                        <span class="ma-mini-die #{move.player eq 'WHITE' ? 'ma-mini-die-white' : 'ma-mini-die-black'}">
+                                            <ui:repeat value="#{matchHistoryBean.miniDie(move.dice.get(1)).pipCells}" var="on">
+                                                <span class="ma-mini-pip #{on ? 'on' : ''}"></span>
+                                            </ui:repeat>
+                                        </span>
+                                    </h:panelGroup>
+                                    <h:panelGroup rendered="#{not move.checkerMove}" styleClass="ma-cube-pill #{move.player eq 'WHITE' ? 'cube-pill-white' : 'cube-pill-black'}">
+                                        #{move.kind eq 'DOUBLE' ? (move.cubeValue * 2) : move.kind}
+                                    </h:panelGroup>
+                                    <span class="ma-move-notation">#{move.playedNotation}</span>
+                                </span>
+                                <span class="ma-move-right">
+                                    <h:panelGroup rendered="#{not empty move.severityDotClass}" styleClass="ma-severity-dot #{move.severityDotClass}" />
+                                </span>
+                            </h:commandLink>
+                        </ui:repeat>
+                    </div>
+                </div>
+
+                <div class="ma-card ma-eval-card">
+                    <h:panelGroup rendered="#{matchHistoryBean.selectedMove eq null}" layout="block" styleClass="ma-empty-eval">
+                        Select a move to inspect GNU Backgammon evaluation.
+                    </h:panelGroup>
+
+                    <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null and matchHistoryBean.evalTab eq 'checker'}" layout="block" styleClass="ma-candidates">
+                        <h:panelGroup rendered="#{not matchHistoryBean.selectedMove.checkerMove}" layout="block" styleClass="ma-empty-eval">
+                            This is a cube decision. Switch to the Cube tab.
+                        </h:panelGroup>
+                        <ui:repeat value="#{matchHistoryBean.selectedMove.topMoves}" var="cand" varStatus="st">
+                            <h:commandLink action="#{matchHistoryBean.selectCandidate(st.index)}"
+                                           styleClass="ma-cand-row #{matchHistoryBean.isCandidateSelected(cand) ? 'selected' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />
+                                <div class="ma-cand-top">
+                                    <span class="ma-cand-title">
+                                        <h:panelGroup rendered="#{cand.played}" styleClass="ma-cand-dot #{matchHistoryBean.candidateSeverityClass(cand)}" />
+                                        <h:panelGroup rendered="#{not cand.played}" styleClass="ma-cand-rank">#{cand.rank}</h:panelGroup>
+                                        <span class="ma-cand-notation">#{cand.notation}</span>
+                                        <h:panelGroup rendered="#{cand.played}" styleClass="ma-played-icon">●</h:panelGroup>
+                                    </span>
+                                    <span class="ma-cand-eq">#{cand.rank eq 1 ? matchHistoryBean.formatEq(cand.equity) : matchHistoryBean.formatDiff(cand.equityDiff)}</span>
+                                </div>
+                                <div class="ma-cand-probs">
+                                    <span>#{matchHistoryBean.formatPct(cand.winProb)} (G:#{matchHistoryBean.formatPct(cand.gammonProb)})</span>
+                                    <span>#{matchHistoryBean.formatPct(cand.loseProb)} (G:#{matchHistoryBean.formatPct(cand.loseGammonProb)})</span>
+                                </div>
+                            </h:commandLink>
+                        </ui:repeat>
+                    </h:panelGroup>
+
+                    <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null and matchHistoryBean.evalTab eq 'cube' and matchHistoryBean.selectedMove.cubeAnalysis ne null}" layout="block" styleClass="ma-cube-eval">
+                        <div class="ma-cube-header">
+                            <span class="ma-cube-badge">#{matchHistoryBean.selectedMove.cubeAnalysis.proposedCubeValue}</span>
+                            <span class="ma-cube-status">#{matchHistoryBean.selectedMove.cubeAnalysis.cubeAvailable ? matchHistoryBean.selectedMove.cubeAnalysis.bestAction : matchHistoryBean.selectedMove.cubeAnalysis.unavailableReason}</span>
+                        </div>
+                        <div class="ma-cube-options">
+                            <ui:repeat value="#{matchHistoryBean.selectedMove.cubeAnalysis.options}" var="opt">
+                                <div class="ma-cube-opt #{opt.played ? 'played' : ''} #{opt.best ? 'best' : ''}">
+                                    <span class="ma-cube-opt-label">#{opt.label}</span>
+                                    <span class="ma-cube-opt-eq"><strong>#{matchHistoryBean.formatEq(opt.equity)}</strong></span>
+                                </div>
+                            </ui:repeat>
+                        </div>
+                    </h:panelGroup>
+
+                    <div class="ma-toolbar">
+                        <div class="ma-tab-toggle">
+                            <h:commandLink action="#{matchHistoryBean.setEvalTab('checker')}" styleClass="ma-tab-btn #{matchHistoryBean.evalTab eq 'checker' ? 'active' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />Checker
+                            </h:commandLink>
+                            <h:commandLink action="#{matchHistoryBean.setEvalTab('cube')}" styleClass="ma-tab-btn #{matchHistoryBean.evalTab eq 'cube' ? 'active' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />Cube
+                            </h:commandLink>
+                        </div>
+                        <div class="ma-tool-actions">
+                            <h:commandLink action="#{matchHistoryBean.toggleCoach}" styleClass="ma-coach-btn #{matchHistoryBean.coachOpen ? 'active' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />COACH
+                            </h:commandLink>
+                            <h:commandLink action="#{matchHistoryBean.togglePly}" styleClass="ma-mini-tool-btn #{matchHistoryBean.selectedMove ne null and matchHistoryBean.selectedMove.plies ge 1 ? 'active' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />#{matchHistoryBean.selectedMove ne null ? matchHistoryBean.selectedMove.plies : 0}P
+                            </h:commandLink>
+                            <h:commandLink action="#{matchHistoryBean.toggleArrows}" styleClass="ma-mini-tool-btn #{matchHistoryBean.showArrows ? 'active' : ''}">
+                                <f:ajax render=":analysisForm:analysisRoot" />⤢
+                            </h:commandLink>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <main class="ma-main">
+                <h:panelGroup rendered="#{matchHistoryBean.selectedMove ne null}" layout="block">
+                    <div class="analysis-board-shell" style="#{authBean.activeBoardTheme.cssVariables}">
+                        <div class="analysis-score-col">
+                            <div class="analysis-score-card #{matchHistoryBean.topPlayer eq 'WHITE' ? 'score-white' : 'score-black'}">
+                                <div class="analysis-score-num">#{matchHistoryBean.topPlayer eq 'WHITE' ? matchHistoryBean.selectedMove.whiteScore : matchHistoryBean.selectedMove.blackScore}</div>
+                                <div class="analysis-score-meta">TO <strong>#{matchHistoryBean.activeAnalysis.matchLength}</strong></div>
+                            </div>
+                            <div class="analysis-score-card #{matchHistoryBean.bottomPlayer eq 'WHITE' ? 'score-white' : 'score-black'}">
+                                <div class="analysis-score-meta">TO <strong>#{matchHistoryBean.activeAnalysis.matchLength}</strong></div>
+                                <div class="analysis-score-num">#{matchHistoryBean.bottomPlayer eq 'WHITE' ? matchHistoryBean.selectedMove.whiteScore : matchHistoryBean.selectedMove.blackScore}</div>
+                            </div>
+                        </div>
+
+                        <div class="analysis-board-stage"
+                             data-arrows-json="#{matchHistoryBean.arrowMovesJson}"
+                             data-board-json="#{matchHistoryBean.boardJson}"
+                             data-active-player="#{matchHistoryBean.selectedMove.player}"
+                             data-arrow-tone="#{matchHistoryBean.arrowTone}">
+                            <ui:include src="/fragments/analysis-board.xhtml" />
+                        </div>
+                    </div>
+
+                    <div class="ma-bottom-bar">
+                        <h:commandLink action="#{matchHistoryBean.stepMove(-1)}" styleClass="ma-nav-btn">
+                            <f:passThroughAttribute name="data-ma-prev" value="true" />
+                            <f:ajax render=":analysisForm:analysisRoot" />‹
+                        </h:commandLink>
+
+                        <h:commandLink action="#{matchHistoryBean.selectPlayedCandidate}" styleClass="ma-summary-pill">
+                            <f:ajax render=":analysisForm:analysisRoot" />
+                            <span class="ma-summary-left">
+                                <span class="ma-severity-dot #{not empty matchHistoryBean.selectedMove.severityDotClass ? matchHistoryBean.selectedMove.severityDotClass : 'ma-dot-best'}"></span>
+                                <span class="ma-summary-notation">#{matchHistoryBean.selectedMove.playedNotation}</span>
+                                <span class="ma-pill-tag">PLAYED</span>
+                            </span>
+                            <span class="ma-summary-val">#{matchHistoryBean.formatDiff(-matchHistoryBean.selectedMove.equityLoss)}</span>
+                        </h:commandLink>
+
+                        <h:commandLink action="#{matchHistoryBean.selectBestCandidate}" styleClass="ma-summary-pill ma-summary-best">
+                            <f:ajax render=":analysisForm:analysisRoot" />
+                            <span class="ma-summary-left">
+                                <span class="ma-severity-dot ma-dot-best"></span>
+                                <span class="ma-summary-notation">#{matchHistoryBean.selectedMove.bestNotation}</span>
+                                <span class="ma-pill-tag tag-best">BEST</span>
+                            </span>
+                            <span class="ma-summary-val">#{matchHistoryBean.bestSummaryEquity}</span>
+                        </h:commandLink>
+
+                        <h:commandLink action="#{matchHistoryBean.stepMove(1)}" styleClass="ma-nav-btn">
+                            <f:passThroughAttribute name="data-ma-next" value="true" />
+                            <f:ajax render=":analysisForm:analysisRoot" />›
+                        </h:commandLink>
+                    </div>
+
+                    <h:panelGroup rendered="#{matchHistoryBean.coachOpen}" layout="block" styleClass="ma-coach-panel">
+                        <div class="ma-coach-header">
+                            <strong>GNU Backgammon Coach</strong>
+                            <span class="ma-coach-meta">G#{matchHistoryBean.selectedMove.gameNumber} · #{matchHistoryBean.selectedMove.player} · #{matchHistoryBean.selectedMove.plies}-ply</span>
+                        </div>
+                        <h:panelGroup rendered="#{not empty matchHistoryBean.turnDetailError}" layout="block" styleClass="ma-coach-error">
+                            #{matchHistoryBean.turnDetailError}
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{matchHistoryBean.selectedMove.explanation ne null}" layout="block" styleClass="ma-coach-body">
+                            <p class="ma-coach-summary">#{matchHistoryBean.selectedMove.explanation.summary}</p>
+                            <h:panelGroup rendered="#{not empty matchHistoryBean.selectedMove.explanation.coachTip}" layout="block" styleClass="coach-tip">
+                                <strong>Coach Tip:</strong> #{matchHistoryBean.selectedMove.explanation.coachTip}
+                            </h:panelGroup>
+                        </h:panelGroup>
+                    </h:panelGroup>
+                </h:panelGroup>
+            </main>
+        </div>
+
+        <h:panelGroup rendered="#{matchHistoryBean.infoOpen}" layout="block" styleClass="modal-backdrop">
+            <div class="ma-info-modal" role="dialog">
+                <div class="ma-info-header">
+                    <h3>Match Summary</h3>
+                    <h:commandLink action="#{matchHistoryBean.toggleInfo}" styleClass="ma-close-btn">
+                        <f:passThroughAttribute name="data-escape-close" value="true" />
+                        <f:ajax render=":analysisForm:analysisRoot" />×
+                    </h:commandLink>
+                </div>
+                <div class="ma-info-grid">
+                    <div class="ma-info-player">
+                        <div class="ma-info-player-head"><span class="dot dot-white"></span><strong>#{matchHistoryBean.activeAnalysis.whiteStats.name}</strong></div>
+                        <div class="ma-info-pr"><h:outputText value="#{matchHistoryBean.activeAnalysis.whiteStats.pr}"><f:convertNumber pattern="0.0" /></h:outputText> PR <span>(#{matchHistoryBean.activeAnalysis.whiteStats.skillTier})</span></div>
+                        <div class="ma-info-stats">
+                            <div>Checker moves: <strong>#{matchHistoryBean.activeAnalysis.whiteStats.totalCheckerMoves}</strong></div>
+                            <div>Mistakes / Blunders: <strong>#{matchHistoryBean.activeAnalysis.whiteStats.mistakes} / #{matchHistoryBean.activeAnalysis.whiteStats.blunders}</strong></div>
+                        </div>
+                    </div>
+                    <div class="ma-info-player">
+                        <div class="ma-info-player-head"><span class="dot dot-black"></span><strong>#{matchHistoryBean.activeAnalysis.blackStats.name}</strong></div>
+                        <div class="ma-info-pr"><h:outputText value="#{matchHistoryBean.activeAnalysis.blackStats.pr}"><f:convertNumber pattern="0.0" /></h:outputText> PR <span>(#{matchHistoryBean.activeAnalysis.blackStats.skillTier})</span></div>
+                        <div class="ma-info-stats">
+                            <div>Checker moves: <strong>#{matchHistoryBean.activeAnalysis.blackStats.totalCheckerMoves}</strong></div>
+                            <div>Mistakes / Blunders: <strong>#{matchHistoryBean.activeAnalysis.blackStats.mistakes} / #{matchHistoryBean.activeAnalysis.blackStats.blunders}</strong></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="ma-info-footer">
+                    <span class="ma-info-meta">Analyzed in #{matchHistoryBean.activeAnalysis.durationMs}ms</span>
+                    <a class="btn btn-primary" href="#{request.contextPath}/downloads/match/#{matchHistoryBean.activeAnalysis.matchId}/mat">Download .mat</a>
+                </div>
+            </div>
+        </h:panelGroup>
+    </div>
+</ui:composition>
